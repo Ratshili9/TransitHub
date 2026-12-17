@@ -1,0 +1,35 @@
+# Dependencies / build output
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/.venv/
+.venv/
+
+# Local data (demo DB is regenerated / seeded on start)
+backend/data/*.db
+backend/data/*.db-*
+*.sqlite
+*.sqlite3
+
+# Env / secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Logs / OS / editor
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# QA scratch
+docs/screenshots/_raw/
+
+# Local QA tooling
+.tools/

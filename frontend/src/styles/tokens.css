@@ -1,0 +1,105 @@
+/* TransitHub design tokens — see docs/DESIGN.md. Use variables, never hard-coded brand colours. */
+:root {
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, monospace;
+
+  /* Surfaces */
+  --bg: #f4f1e9;
+  --bg-deep: #ebe6d9;
+  --surface: #ffffff;
+  --surface-2: #f7f5ef;
+  --surface-3: #efebe1;
+
+  /* Text */
+  --ink: #13231d;
+  --ink-2: #41544c;
+  /* QA contrast pass: darkened from #72817a so muted text clears WCAG AA 4.5:1 on white/paper/tints. */
+  --ink-3: #5f6b66;
+  --on-brand: #f8f5ec;
+
+  /* Lines */
+  --line: #e6e1d5;
+  --line-strong: #d3ccbc;
+
+  /* Brand + accents */
+  --brand: #0e6b4f;
+  --brand-strong: #0a4e3a;
+  --brand-soft: #e4f2eb;
+  --brand-tint: #f0f8f4;
+  --amber: #f4b23f;
+  /* Contrast: amber-strong on amber-soft and white now clears 4.5:1 (was #b77912 ≈ 3.3:1). */
+  --amber-strong: #8a5a00;
+  --amber-soft: #fdf3de;
+  /* Contrast: red text/icons on light surfaces and red-soft now clear 4.5:1. */
+  --danger: #b2352b;
+  --danger-strong: #8f2a22;
+  --danger-soft: #fbebe8;
+  --info: #2f6fa8;
+  --info-soft: #eaf2fa;
+  --violet: #4b3fc2;
+  --violet-soft: #eeecfb;
+  --success: #0e6b4f;
+  --success-soft: #e4f2eb;
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px rgba(19, 35, 29, 0.06), 0 2px 8px rgba(19, 35, 29, 0.04);
+  --shadow-md: 0 2px 4px rgba(19, 35, 29, 0.05), 0 12px 32px rgba(19, 35, 29, 0.09);
+  --shadow-lg: 0 8px 24px rgba(19, 35, 29, 0.1), 0 28px 64px rgba(19, 35, 29, 0.16);
+
+  /* Shape */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  /* Layout */
+  --app-width: 480px;
+  --nav-height: 68px;
+  --page-pad: 20px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --focus-ring: 0 0 0 3px rgba(14, 107, 79, 0.35);
+
+  /* Map */
+  --map-bg: #e7e4da;
+}
+
+/* Accessibility: Larger text preference (Profile → Larger text). rem-based type scales. */
+html[data-text-size="large"] {
+  font-size: 18.5px;
+}
+
+/* Dark driver console scope */
+.driver-root {
+  --bg: #0e1714;
+  --bg-deep: #0a110f;
+  --surface: #17241f;
+  --surface-2: #1e2e28;
+  --surface-3: #263a33;
+  --ink: #f5f2e9;
+  --ink-2: #b9c6bf;
+  --ink-3: #8a9a92;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --brand: #33b48a;
+  --brand-strong: #5cc9a4;
+  --brand-soft: rgba(51, 180, 138, 0.16);
+  --brand-tint: rgba(51, 180, 138, 0.08);
+  --amber: #f4b23f;
+  --amber-strong: #f4b23f;
+  --amber-soft: rgba(244, 178, 63, 0.13);
+  /* Dark driver scope: lighter reds so danger text/pills clear AA on dark surfaces. */
+  --danger: #ff958b;
+  --danger-strong: #ffb3ab;
+  --danger-soft: rgba(255, 149, 139, 0.14);
+  --info: #7db8ec;
+  --info-soft: rgba(125, 184, 236, 0.14);
+  --on-brand: #06231a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.5);
+  --focus-ring: 0 0 0 3px rgba(92, 201, 164, 0.45);
+}
