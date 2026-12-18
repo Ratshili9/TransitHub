@@ -15,7 +15,9 @@ FastAPI + SQLite backend for the TransitHub pilot. It serves the JSON API under 
 cd backend
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements.txt
-.\.venv\Scripts\python -m pytest -q          # 121 passed (SQLite, temp DB per test, ~25–70 s)
+.\.venv\Scripts\python -m pytest -q          # 121 passed + 6 skipped (SQLite; temp DB per test; ~25 s)
+# Postgres integration tests (optional): pip install -r requirements-dev.txt; start a local Postgres (pgserver/Docker), then:
+# $env:TEST_DATABASE_URL="postgresql://postgres:@127.0.0.1:<port>/postgres"; python -m pytest tests/test_postgres.py -q   # 6 passed
 .\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -29,7 +31,7 @@ Health: `GET http://127.0.0.1:8000/api/health` → `{"status":"ok","version":"0.
 | `TH_RESET=1` | Wipe + reseed on next start (demo only; also clears staff sessions + wallets). |
 | `TH_ADMIN_CODE` | Owner-console sign-in code for `/admin`. If unset, a random 12-char code is generated into `<db dir>/admin-code.txt` and printed to stderr. Set a strong value on any live/pitch host; never commit it. |
 | `TH_CORS_ORIGINS` | Optional comma-separated origins (default `*` for local demos). The app is same-origin; restrict for live. |
-| `DATABASE_URL` | **Not used in v0.2** — PostgreSQL/Supabase support is deferred (see below). |
+| `DATABASE_URL` | PostgreSQL/Supabase DSN (e.g. Supabase session pooler). When set it wins over `TH_DB_PATH`: startup creates the schema, seeds an empty DB and runs on Postgres. Verified locally (6 integration tests). |
 
 On first boot the DB is created and seeded with the fictional **Limpopo** network (2 operators, 6 routes LP1–LP3 / LC1–LC3, 20 stops, 8 drivers/trips, 22 passes, 3 alerts, 2 demo ads, 3 seed reports, 9 regions, demo analytics). Schema version: **3** (`SCHEMA_VERSION` in `db.py`) — an older SQLite DB is rebuilt automatically.
 
@@ -52,7 +54,8 @@ Suspending an operator hides it from every public read + blocks operator/driver 
 | File | Responsibility |
 |---|---|
 | `app/main.py` | FastAPI app, lifespan (init DB + simulation ticker), CORS, error format, routers, SPA static serving + `/api` fallback |
-| `app/db.py` | SQLite access (`connect`, `write_tx` with `BEGIN IMMEDIATE`, `init_db`, `get_db`), schema (18 tables, `SCHEMA_VERSION`) |
+| `app/db.py` | DB selection (`DATABASE_URL` → Postgres, else `TH_DB_PATH` SQLite), `connect`, `write_tx`, `init_db` (SQLite file or Postgres schema/seed), `lock_wallet`/`lock_pass`, schema (18 tables, `SCHEMA_VERSION`) |
+| `app/db_pg.py` | PostgreSQL adapter (psycopg 3): `?`→`%s`, `BEGIN`, dict/positional rows, `executescript`, `drop_app_tables`; lazily imported |
 | `app/seed_data.py` / `seed.py` | Limpopo demo data (stops, routes/paths, operators, drivers, trips, passes, alerts, ads, regions, reports, analytics) + seeding |
 | `app/sim.py` | Route geometry, live positions/ETAs (demo fast clock, loop at destination), alerts helpers, background ticker |
 | `app/auth.py` | Admin/operator/driver login, bearer sessions, role dependencies, code generation/rotation, admin-code bootstrap |
@@ -67,16 +70,22 @@ Suspending an operator hides it from every public read + blocks operator/driver 
 
 ## Test suite
 
-`tests/` — 121 tests, fresh temp SQLite DB per test (`conftest.py` sets `TH_DB_PATH` + `TH_RESET=1` and `TH_ADMIN_CODE`, uses `TestClient` as a context manager so lifespan runs):
-`test_public` (seed + public reads), `test_public_v02` (operator profiles, ads, regions, reports), `test_auth` (logins, sessions, revocation, role boundaries, admin-code bootstrap), `test_wallet`, `test_passes`, `test_driver` (manifest, board/alight, walk-ups, crowding, incidents, scoping), `test_operator` (overview, drivers, reports, alerts, scoping), `test_admin` (overview, onboarding + starter cloning, suspend/activate/rotate, ads, regions, reports), `test_sim` (positions, ETAs, loops, suspension/resume, ticker, expiry), `test_spa`, `test_flow` (full passenger→driver→operator→admin loop).
+`tests/` — 121 SQLite tests + `test_postgres.py` (6 PostgreSQL tests, skipped unless `TEST_DATABASE_URL`), fresh temp DB per test (`conftest.py` sets `TH_DB_PATH` + `TH_RESET=1` and `TH_ADMIN_CODE`, uses `TestClient` as a context manager so lifespan runs):
+`test_public` (seed + public reads), `test_public_v02` (operator profiles, ads, regions, reports), `test_auth` (logins, sessions, revocation, role boundaries, admin-code bootstrap), `test_wallet`, `test_passes`, `test_driver` (manifest, board/alight, walk-ups, crowding, incidents, scoping), `test_operator` (overview, drivers, reports, alerts, scoping), `test_admin` (overview, onboarding + starter cloning, suspend/activate/rotate, ads, regions, reports), `test_sim` (positions, ETAs, loops, suspension/resume, ticker, expiry), `test_spa`, `test_flow` (full passenger→driver→operator→admin loop), and `test_postgres` (same flows + concurrent double-spend, idempotent retry, restart persistence on Postgres).
 
 Run a live check too: `python scripts/qa-api-v02.py` (repo root) expects a fresh temporary server on `:8021` — 78/78 checks, see [docs/QA-REPORT.md](../docs/QA-REPORT.md) Part A.
 
 ## SQLite vs PostgreSQL / Supabase
 
-- **v0.2 runs on SQLite.** Single process + a file on a persistent disk is the recommended January-pilot deployment (see `Dockerfile` / `render.yaml` / `docs/DEPLOYMENT.md`).
-- **PostgreSQL/Supabase is not wired into the app yet** — `DATABASE_URL` is ignored. Reference DDL: [`backend/supabase/schema.sql`](supabase/schema.sql) (18 tables, PostgreSQL syntax, generated from `db.py`); migration plan + caveats: [`backend/supabase/README.md`](supabase/README.md). This was deferred because no Supabase project/credentials were available and the DB-migration workstream hit repeated subagent transport failures.
-- When implementing: add `psycopg[binary]`, a dialect adapter keeping the `execute`/`fetchone`/`write_tx` interface, `SELECT … FOR UPDATE` on wallet rows for atomic pass purchase/idempotency, `init_db` seeding for Postgres, `tests/test_postgres.py` (skippable without `TEST_DATABASE_URL`), then smoke-test against Supabase and retire SQLite in production. Details in `supabase/README.md`.
+- **Default: SQLite** (`TH_DB_PATH`, default `backend/data/transithub.db`) — laptop demo, 121 tests and the single-host pilot deployment (`Dockerfile`, `render.yaml`, `docs/DEPLOYMENT.md`).
+- **PostgreSQL/Supabase: supported** — set `DATABASE_URL` to a `postgres://` / `postgresql://` DSN (Supabase session pooler preferred; the transaction pooler also works because `prepare_threshold=None`).
+  - `get_db_path()` returns `DATABASE_URL` when set (`TH_DB_PATH` ignored); `connect()` returns the `db_pg.PgConnection` adapter for a DSN, otherwise SQLite — the rest of the app is unchanged.
+  - **Startup:** creates the schema if `trips` is missing or `meta.schema_version` ≠ `SCHEMA_VERSION` (only TransitHub's own tables are dropped), seeds an empty DB; existing data persists across restarts. `TH_RESET=1` forces a rebuild (demo only).
+  - **Concurrency:** `write_tx` is `BEGIN IMMEDIATE` on SQLite; on Postgres `passes.py` takes `SELECT … FOR UPDATE` on the wallet row (and the pass row for cancel) before re-checking idempotency/balance/status, so concurrent purchases/refunds cannot double-spend. `pass_idempotency` + unique `passes.reference` are the backstop.
+  - **Verified locally (18 Dec 2026, pgserver):** `pytest tests/test_postgres.py -q` → 6 passed (seed/auth/scoping; pass→manifest→board→report→refund; admin onboarding/suspend/rotate/ads/regions/reports; concurrent double-spend → one 201 + one 402; concurrent same-key retry → one pass/one fare; restart persistence + reset); `scripts/qa-api-v02.py` (repo root, `QA_BASE_URL=http://127.0.0.1:8022`) → 78/78 on a Postgres-backed uvicorn.
+  - **Cutover:** follow [`docs/DEPLOYMENT.md`](../docs/DEPLOYMENT.md) §2 and [`backend/supabase/README.md`](supabase/README.md); reference DDL in [`backend/supabase/schema.sql`](supabase/schema.sql). **Hosted Supabase project is pending founder credentials** — only local PostgreSQL has been exercised.
+  - Local test tooling: `requirements-dev.txt` adds `pgserver` (bundled Postgres, no Docker needed). `psycopg[binary]` is in `requirements.txt`.
+  - Ticker opens one short-lived connection per second — fine for one pilot instance; keep one uvicorn worker and consider pooling/leader election for multi-instance.
 
 ## Notes / known pilot limitations
 
@@ -84,4 +93,5 @@ Run a live check too: `python scripts/qa-api-v02.py` (repo root) expects a fresh
 - Reports are anonymous to operator/admin (reporter device id is never returned); no reply channel to riders; rate limit 5 reports/device/hour.
 - Seed data is fictional; a real launch needs real operators/routes and rotated codes.
 - Map tiles are a frontend concern (Esri demo tiles, see `frontend/src/components/TransitMap.tsx`).
-- `TH_RESET=1` destroys all data in the target SQLite file — demo only.
+- `TH_RESET=1` destroys all data in the target database — demo only.
+- Hosted Supabase cutover, Docker image build and independent QA of v0.2's new UI flows are still open (see `docs/QA-REPORT.md` Part A).

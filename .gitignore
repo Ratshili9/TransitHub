@@ -33,3 +33,7 @@ docs/screenshots/_raw/
 
 # Local QA tooling
 .tools/
+
+# Local Postgres test cluster (pgserver) and QA tooling
+backend/data/pgdata/
+.tools/

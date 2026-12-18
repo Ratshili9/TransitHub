@@ -1,7 +1,8 @@
-"""Lead final verification — v0.2 API flows against an isolated fresh server (:8021)."""
+﻿"""Lead final verification â€” v0.2 API flows against an isolated fresh server (:8021)."""
 import json, urllib.request, urllib.error, uuid, sys, io
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-B = "http://127.0.0.1:8021/api"
+import os as _os
+B = _os.environ.get("QA_BASE_URL", "http://127.0.0.1:8021") + "/api"
 results = []
 
 def req(method, path, body=None, headers=None, expect=None):
@@ -25,7 +26,7 @@ def req(method, path, body=None, headers=None, expect=None):
 
 def check(name, cond, detail=""):
     results.append({"name": name, "ok": bool(cond), "detail": str(detail)[:260]})
-    print(("PASS " if cond else "FAIL ") + name + ((" — " + str(detail)[:160]) if (detail and not cond) else ""))
+    print(("PASS " if cond else "FAIL ") + name + ((" â€” " + str(detail)[:160]) if (detail and not cond) else ""))
 
 def err_code(out):
     return (out or {}).get("error", {}).get("code") if isinstance(out, dict) else None
@@ -48,7 +49,7 @@ s, prof2 = req("GET", "/operators/limpopo-coaches"); check("Operator profile LC:
 s, ads = req("GET", "/ads"); check("2 active Sponsored ads seeded", s == 200 and [a["id"] for a in ads["ads"]] == ["ad-001", "ad-002"], ads.get("ads"))
 
 # 2. Auth
-s, out = req("POST", "/admin/login", {"code": "wrong"}); check("admin wrong code → 401 INVALID_ADMIN_CODE", s == 401 and err_code(out) == "INVALID_ADMIN_CODE", (s, out))
+s, out = req("POST", "/admin/login", {"code": "wrong"}); check("admin wrong code â†’ 401 INVALID_ADMIN_CODE", s == 401 and err_code(out) == "INVALID_ADMIN_CODE", (s, out))
 s, out = req("POST", "/admin/login", {"code": "TH-OWNER-4821"}); admin = out["token"]; AH = {"Authorization": f"Bearer {admin}"}
 check("admin login ok", s == 200 and out["role"] == "admin" and len(admin) == 64)
 s, out = req("POST", "/operator/login", {"code": "PM-7K4Q2X"}); pm = out["token"]; PH = {"Authorization": f"Bearer {pm}"}
@@ -57,17 +58,17 @@ s, out = req("POST", "/operator/login", {"code": "LC-9T2M8V"}); lc = out["token"
 check("operator login LC", s == 200 and out["operator"]["name"] == "Limpopo Coaches")
 s, out = req("POST", "/driver/login", {"code": "412806"}); drv = out["token"]; DH = {"Authorization": f"Bearer {drv}"}
 check("driver login Tebogo / t-lp1-01", s == 200 and out["driver"]["name"] == "Tebogo Mokoena" and out["driver"]["experience_years"] == 9, out.get("driver"))
-s, out = req("POST", "/driver/login", {"code": "000000"}); check("driver wrong code → 401 INVALID_DRIVER_CODE", s == 401 and err_code(out) == "INVALID_DRIVER_CODE", (s, out))
-s, out = req("GET", "/operator/overview"); check("operator endpoint without token → 401", s == 401, (s, out))
+s, out = req("POST", "/driver/login", {"code": "000000"}); check("driver wrong code â†’ 401 INVALID_DRIVER_CODE", s == 401 and err_code(out) == "INVALID_DRIVER_CODE", (s, out))
+s, out = req("GET", "/operator/overview"); check("operator endpoint without token â†’ 401", s == 401, (s, out))
 s, out = req("GET", "/admin/overview", headers=PH); check("operator token on admin endpoint rejected (401/403)", s in (401, 403), (s, out))
 
 # 3. Scoping
 s, out = req("GET", "/driver/trips", headers=DH); check("driver sees only assigned trip", s == 200 and [t["trip_id"] for t in out["trips"]] == ["t-lp1-01"], [t["trip_id"] for t in out.get("trips", [])])
-s, out = req("GET", "/driver/trips/t-lp2-01/manifest", headers=DH); check("driver other trip → 403 NOT_YOUR_TRIP", s == 403 and err_code(out) == "NOT_YOUR_TRIP", (s, out))
+s, out = req("GET", "/driver/trips/t-lp2-01/manifest", headers=DH); check("driver other trip â†’ 403 NOT_YOUR_TRIP", s == 403 and err_code(out) == "NOT_YOUR_TRIP", (s, out))
 s, out = req("GET", "/operator/overview", headers=PH); check("PM overview scoped: 5 buses/3 routes, 12 passes seeded", s == 200 and out["kpis"]["total_buses"] == 5 and len(out["routes"]) == 3 and len(out["fleet"]) == 5, out.get("kpis"))
 s, out = req("GET", "/operator/overview", headers=LH); check("LC overview scoped: 3 coaches/3 routes; 2 open reports seeded for PM only", s == 200 and out["kpis"]["total_buses"] == 3 and len(out["routes"]) == 3 and out["kpis"]["active_alerts"] == 1, out.get("kpis"))
 
-# 4. Passenger booking → manifest → board → report
+# 4. Passenger booking â†’ manifest â†’ board â†’ report
 dev = "verify-" + str(uuid.uuid4()); XH = {"X-Device-Id": dev}
 s, w = req("GET", "/wallet", headers=XH); check("fresh wallet 120 welcome credits", s == 200 and w["credits"] == 120 and w["pin_set"] is False)
 s, out = req("POST", "/wallet/pin", {"pin": "4821"}, headers=XH); check("set PIN", s == 200 and out.get("pin_set") is True)
@@ -100,13 +101,13 @@ s, out = req("POST", "/passes", {"trip_id": "t-lc1-01", "boarding_stop_id": "pol
 s, out = req("GET", "/operator/drivers", headers=PH); drs = out["drivers"]; check("operator drivers: 5 PM drivers with codes/trips", s == 200 and len(drs) == 5 and all(d["access_code"].isdigit() for d in drs))
 s, out = req("POST", "/operator/drivers", {"name": "Verify Driver", "experience_years": 3, "bio": "Temporary verification driver.", "languages": ["English"], "trip_id": "t-lp1-02"}, headers=PH)
 newdrv = out["driver"]; check("operator adds driver + assigns to t-lp1-02", s == 201 and newdrv["trip"]["trip_id"] == "t-lp1-02" and newdrv["access_code"].isdigit(), newdrv.get("id"))
-s, out = req("GET", "/driver/trips", headers=DH); check("previous driver (Masingita?) — Tebogo unaffected", [t["trip_id"] for t in out["trips"]] == ["t-lp1-01"])
+s, out = req("GET", "/driver/trips", headers=DH); check("previous driver (Masingita?) â€” Tebogo unaffected", [t["trip_id"] for t in out["trips"]] == ["t-lp1-01"])
 s, out = req("POST", f"/operator/drivers/{newdrv['id']}/rotate-code", headers=PH); newcode = out["driver"]["access_code"]; check("rotate driver code", s == 200 and newcode != newdrv["access_code"])
 s, out = req("POST", "/driver/login", {"code": newcode}); ntoken = out["token"]; check("new driver code signs in; sees only t-lp1-02", s == 200 and out["driver"]["name"] == "Verify Driver")
 s, out = req("GET", "/driver/trips", headers={"Authorization": f"Bearer {ntoken}"}); check("new driver trips == [t-lp1-02]", s == 200 and [t["trip_id"] for t in out["trips"]] == ["t-lp1-02"])
 s, out = req("PATCH", f"/operator/drivers/{newdrv['id']}", {"status": "inactive"}, headers=PH); check("deactivate driver unassigns trip", s == 200 and out["driver"]["status"] == "inactive" and out["driver"]["trips"] == [], out.get("driver", {}).get("trips"))
 s, out = req("GET", "/driver/trips", headers={"Authorization": f"Bearer {ntoken}"}); check("deactivated driver old token rejected (401)", s == 401, (s, out))
-s, out = req("POST", "/driver/login", {"code": newcode}); check("deactivated driver login → 403 DRIVER_INACTIVE", s == 403 and err_code(out) == "DRIVER_INACTIVE", (s, err_code(out)))
+s, out = req("POST", "/driver/login", {"code": newcode}); check("deactivated driver login â†’ 403 DRIVER_INACTIVE", s == 403 and err_code(out) == "DRIVER_INACTIVE", (s, err_code(out)))
 
 # 6. Admin: overview, ads CRUD, regions, onboard clone, suspend/activate/rotate
 s, ov = req("GET", "/admin/overview", headers=AH); k = ov["kpis"]; check("admin overview KPIs incl active_alerts", s == 200 and k["operators_total"] == 2 and k["routes"] == 6 and k["buses"] == 8 and k["active_alerts"] == 3, k)
@@ -116,8 +117,8 @@ s, out = req("GET", "/ads"); check("new ad is public", ad["id"] in [a["id"] for 
 s, out = req("POST", f"/ads/{ad['id']}/click"); s2, ads2 = req("GET", "/ads"); check("ad click counter increments", s == 200 and next(a for a in ads2["ads"] if a["id"] == ad["id"])["click_count"] == 1)
 s, out = req("PATCH", f"/admin/ads/{ad['id']}", {"status": "paused"}, headers=AH); s2, out2 = req("GET", "/ads"); check("paused ad hidden publicly", s == 200 and ad["id"] not in [a["id"] for a in out2["ads"]])
 s, out = req("DELETE", f"/admin/ads/{ad['id']}", headers=AH); check("delete ad", s == 200 and out.get("ok") is True)
-s, out = req("PATCH", "/admin/regions/gauteng", {"status": "live"}, headers=AH); check("region gauteng → live", s == 200 and out["region"]["status"] == "live")
-s, out = req("PATCH", "/admin/regions/gauteng", {"status": "coming_soon"}, headers=AH); check("region gauteng → coming soon restored", s == 200 and out["region"]["status"] == "coming_soon")
+s, out = req("PATCH", "/admin/regions/gauteng", {"status": "live"}, headers=AH); check("region gauteng â†’ live", s == 200 and out["region"]["status"] == "live")
+s, out = req("PATCH", "/admin/regions/gauteng", {"status": "coming_soon"}, headers=AH); check("region gauteng â†’ coming soon restored", s == 200 and out["region"]["status"] == "coming_soon")
 s, out = req("POST", "/admin/operators", {"name": "Waterberg Bus Co", "tagline": "Your Waterberg ride", "kind": "local", "province": "Limpopo", "operating_area": "Waterberg", "color": "#7C3AED", "description": "A fictional Waterberg operator used for verification and the demo.", "starter_network": "polokwane-metro"}, headers=AH)
 newop = out["operator"]; nslug = newop["id"]; ncode = newop["access_code"]
 # t-lp1-02 was unassigned earlier in this script, so the starter clone creates 5 buses but only 4 assigned drivers.
@@ -128,7 +129,7 @@ noh = {"Authorization": f"Bearer {out['token']}"}
 s, out = req("POST", f"/admin/operators/{nslug}/suspend", headers=AH); check("admin suspends new operator", s == 200 and out["operator"]["status"] == "suspended" and out["operator"]["live"] is False)
 s, out = req("GET", "/operators"); check("suspended operator hidden from passenger app", nslug not in [o["id"] for o in out["operators"]])
 s, out = req("GET", "/routes"); check("suspended operator's routes hidden", not any(r["operator_id"] == nslug for r in out["routes"]))
-s, out = req("POST", "/operator/login", {"code": ncode}); check("suspended operator login → 403 OPERATOR_SUSPENDED", s == 403 and err_code(out) == "OPERATOR_SUSPENDED", (s, err_code(out)))
+s, out = req("POST", "/operator/login", {"code": ncode}); check("suspended operator login â†’ 403 OPERATOR_SUSPENDED", s == 403 and err_code(out) == "OPERATOR_SUSPENDED", (s, err_code(out)))
 s, out = req("GET", "/operator/overview", headers=noh); check("suspended operator old token revoked (401)", s == 401, (s, out))
 s, out = req("POST", f"/admin/operators/{nslug}/activate", headers=AH); check("admin reactivates operator", s == 200 and out["operator"]["live"] is True)
 s, out = req("GET", "/operators"); check("reactivated operator visible again", nslug in [o["id"] for o in out["operators"]])
@@ -141,8 +142,8 @@ s, out = req("POST", "/admin/operators/limpopo-coaches/activate", headers=AH); c
 s, out = req("POST", "/admin/operators/limpopo-coaches/suspend", headers=AH); s2, out2 = req("GET", "/routes"); s3, out3 = req("GET", "/live"); check("suspended LC routes/trips hidden", all(r["operator_id"] != "limpopo-coaches" for r in out2["routes"]) and all(t["operator_id"] != "limpopo-coaches" for t in out3["trips"]))
 s, out = req("POST", "/admin/operators/limpopo-coaches/activate", headers=AH); check("restore LC active", s == 200)
 
-# 7. Driver incident → passenger alert
-s, out = req("POST", "/driver/trips/t-lp1-01/incidents", {"type": "delay", "message": "Verification delay alert near Seshego."}, headers=DH); check("driver reports delay → alert, trip keeps running", s == 201 and out["trip"]["status"] == "running" and out["alert"]["severity"] == "warning", out.get("alert", {}).get("id"))
+# 7. Driver incident â†’ passenger alert
+s, out = req("POST", "/driver/trips/t-lp1-01/incidents", {"type": "delay", "message": "Verification delay alert near Seshego."}, headers=DH); check("driver reports delay â†’ alert, trip keeps running", s == 201 and out["trip"]["status"] == "running" and out["alert"]["severity"] == "warning", out.get("alert", {}).get("id"))
 s, out = req("GET", "/live"); check("driver alert visible in public live feed", any(a["title"].startswith("Delay") or "Verification" in a["message"] for a in out["alerts"]))
 s, out = req("POST", "/driver/trips/t-lp1-01/incidents", {"type": "breakdown", "message": "Verification breakdown near Mankweng."}, headers=DH); check("driver breakdown suspends trip", s == 201 and out["trip"]["status"] == "suspended" and out["alert"]["severity"] == "critical")
 s, out = req("GET", "/live"); tr = next(t for t in out["trips"] if t["trip_id"] == "t-lp1-01"); check("suspended trip frozen", tr["status"] == "suspended", tr.get("progress"))
@@ -153,3 +154,4 @@ ok = sum(1 for r in results if r["ok"]); fail = [r for r in results if not r["ok
 print(f"\nTOTAL {len(results)}  PASS {ok}  FAIL {len(fail)}")
 for f in fail: print("FAILED:", f)
 json.dump({"total": len(results), "passed": ok, "failed": fail, "results": results}, open(".tools/v02-verification.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+

@@ -21,14 +21,14 @@
 | Platform owner console | Same app, `/admin` with owner-code login; Overview/Operators/Ads/Regions/Reports | Onboarding, suspension, codes, rollout, ads and reports in one place | Multi-admin accounts, audit log, 2FA |
 | Map | Leaflet + Esri World Street Map tiles (free, no key for the demo; OSM fallback) | Route polylines, moving markers, driver/operator cards; tile failure is non-fatal | Licensed tile provider/key + real AVL/GPS feed |
 | Backend | Python 3 + FastAPI, Pydantic, asyncio simulator tick; additive `sessions` auth | Small, typed, testable; one process serves `/api` + built frontend | Managed services; PostGIS |
-| Database | **SQLite** for v0.2 (`backend/data/transithub.db`); **PostgreSQL/Supabase** reference schema + migration plan ready (`backend/supabase/`) — adapter **not wired yet** | Zero-setup laptop demo + simple single-host deploy; SQLite tests stay green | Supabase adapter + project provisioned (pending founder credentials) |
+| Database | **SQLite** default (v0.2 demo/tests/single-host pilot); **PostgreSQL/Supabase** via `DATABASE_URL` — adapter `db_pg.py` implemented & verified locally; hosted Supabase cutover pending credentials | Zero-setup laptop demo + a real hosted path; SQLite + PG tests green | Supabase project provisioned (pending founder credentials) |
 | Auth | Opaque bearer tokens (32 random bytes hex, `sessions` table, 7 days) for admin/operator/driver; shared rotatable access codes; passenger device wallet | Real scoping without SSO overhead; pilot-grade | Individual staff accounts, 2FA, rate limiting, SSO |
 | Passenger identity | Anonymous device wallet (`X-Device-Id`) + 4-digit PBKDF2 PIN | No login for riders | Recovery/accounts in Phase 2+ |
 | Money | Demo credits (1 credit = R1), no PSP | Tests credits + PIN without payment risk | PSP, biometrics, refunds, operator/ad billing |
 | Realtime-ish | Polling: `/api/live` ~2 s; driver manifest ~2 s; operator/admin dashboards ~3 s | Simple, robust for a pilot | WebSockets/push if needed |
-| Tests | **121** pytest + httpx tests on SQLite; Postgres integration tests come with the adapter | Contract proof for v0.2 behaviour | CI, end-to-end suite |
+| Tests | **121** pytest + httpx tests on SQLite + **6** PostgreSQL integration tests (`TEST_DATABASE_URL`, incl. concurrent double-spend/idempotency/persistence) | Contract proof + real Postgres proof | CI, end-to-end suite |
 
-**Why this stack:** the Limpopo launch needs real roles and an owner console without turning a pilot into a platform rewrite. A PWA keeps riders and staff on one installable app; FastAPI + SQLite keeps the laptop demo one command; the reference schema + migration plan prepare the Supabase/Postgres move; the adapter is the first live-DB task. Auth is deliberately a shared-code pilot model — honest, rotatable, and flagged as a blocker for real scale.
+**Why this stack:** the Limpopo launch needs real roles and an owner console without turning a pilot into a platform rewrite. A PWA keeps riders and staff on one installable app; FastAPI + SQLite keeps the laptop demo one command; the PostgreSQL/Supabase adapter is implemented and verified locally; the hosted Supabase cutover is the remaining step. Auth is deliberately a shared-code pilot model — honest, rotatable, and flagged as a blocker for real scale.
 
 ### 1.2 Roles
 
@@ -38,7 +38,7 @@ The role is the accountability; the model/tool is who is doing it in the v0.2 bu
 |---|---|---|---|
 | **Lead / architect / integrator** | DeepSeek Harness (Codex/DeepSeek) — `lead` | Architecture; scaffold + design system; v0.2 contracts; new icon/"Sunrise Route"; integration; product calls; deployment guide; final verification; git, tags, GitHub force-push | `docs/API-V0.2.md`, `docs/DESIGN-V0.2.md`, `docs/DEPLOYMENT.md`, frontend scaffold (`package.json`, configs, `index.html`, `public/**`, `src/main.tsx`, `src/App.tsx`, `src/lib/**`, `src/components/**`, `src/styles/{tokens,base,ui,map,shell}.css`), `scripts/**`, root config |
 | **Backend v0.2** | Claude — `backend` | Limpopo seed; sessions + admin/operator/driver login & scoping; operator drivers/reports; admin operators/ads/regions/reports; public regions/ads/profiles/reports; driver scoping; alerts; pytest suite; `backend/README.md` | `backend/**` (all app + tests + README + requirements) |
-| **Postgres/Supabase migration** (planned — **not completed in v0.2**) | `db-migrate` (not delivered) | Adapter (`DATABASE_URL`), dialect/transaction/locking portability, Postgres tests; **delivered instead:** reference `backend/supabase/schema.sql` + `backend/supabase/README.md` migration plan + `docs/DEPLOYMENT.md`. Pending founder credentials + next sprint. |
+| **Postgres/Supabase support** (delivered by Lead, 18 Dec 2026) | Lead (db-migrate workstream absorbed) | `backend/app/db_pg.py` adapter; `DATABASE_URL` selection + schema/seed/version; `lock_wallet`/`lock_pass` in `passes.py`; `tests/test_postgres.py` (6); `backend/supabase/schema.sql` + `README.md`; `docs/DEPLOYMENT.md` cutover. **Remaining:** hosted Supabase project/cutover (founder credentials). |
 | **Frontend / UX engineer** | Gemini — `passenger-browse` (P1), `passenger-wallet` (P2), `driver` (DR), `operator` (OP) | Passenger pages incl. new `OperatorProfilePage`; ReportSheet integration; driver login + scoped console; operator login + scoped dashboard + Drivers/Reports views; accessibility; browser verification | `src/pages/passenger/**` (except Lead-owned `PassengerLayout.tsx`), `src/pages/driver/**`, `src/pages/operator/**`, `src/styles/driver.css`, `src/styles/operator.css` |
 | **Admin console engineer** | `admin` (new in v0.2; within Gemini's frontend remit) | `/admin` owner console: login, shell, Overview, Operators (onboard/clone/suspend/activate/rotate), Ads, Regions, Reports; responsive desktop-first; accessible; browser-verified | `src/pages/admin/**`, `src/styles/admin.css` |
 | **QA & release checks** | `qa` (v0.1 audit) + Lead (v0.2 verification) | Independent v0.1 audit; v0.2 verification update in `docs/QA-REPORT.md` (subagent QA transport failed for v0.2 — Lead ran the checks; noted honestly) | `docs/QA-REPORT.md` (v0.2 sections); fixes only by agreement with the file owner |
@@ -67,11 +67,11 @@ The role is the accountability; the model/tool is who is doing it in the v0.2 bu
 
 ```
 Transithub/
-├─ backend/                     # FastAPI app, SQLite + Postgres reference schema, tests → backend / lead
+├─ backend/                     # FastAPI app, SQLite + Postgres adapter, tests → backend / lead
 │  ├─ app/                      # main, public, auth/sessions, admin, operator, driver, passes, wallet, sim, catalog, seed_data…
-│  ├─ supabase/                 # reference Postgres/Supabase schema.sql + migration plan (not wired in v0.2) → lead
-│  ├─ tests/                    # 121 v0.1 + v0.2 pytest tests (SQLite)            → backend / lead
-│  ├─ requirements.txt          # pinned Python deps (FastAPI, uvicorn, pytest, httpx) → backend
+│  ├─ supabase/                 # Postgres/Supabase schema.sql + cutover guide (adapter implemented & verified locally) → lead
+│  ├─ tests/                    # 121 SQLite tests + test_postgres.py (6 PG)          → backend / lead
+│  ├─ requirements.txt          # FastAPI, uvicorn, pytest, httpx, psycopg[binary]    → backend
 │  ├─ README.md                 # backend-specific notes                           → backend
 │  └─ data/                     # generated SQLite DB + local admin-code.txt (gitignored, never commit)
 ├─ frontend/                    # React + TypeScript + Vite PWA
@@ -90,7 +90,7 @@ Transithub/
 │  ├─ API.md, DESIGN.md            # v0.1 base contracts                           → lead
 │  ├─ DEPLOYMENT.md                # Supabase/Postgres + hosting, Google One/Firebase comparison → lead
 │  ├─ PRODUCT.md, TEAM.md          # product brief + this charter                  → docs
-│  ├─ QA-REPORT.md                 # v0.1 audit + v0.2 addendum (verdict there)    → qa
+│  ├─ QA-REPORT.md                 # v0.1 audit + v0.2 verification (incl. PG)     → qa / lead
 │  └─ screenshots/                 # 17 v0.2 screenshots (01-home … 17-wallet)      → lead
 ├─ scripts/                        # start-demo.ps1, dev.ps1, qa-smoke.mjs, qa-shots.mjs, make_icons.py, README → lead
 ├─ README.md, AGENTS.md, CLAUDE.md, GEMINI.md                                       → docs
@@ -101,11 +101,11 @@ Transithub/
 
 - **Write scope is per file/directory, not per intention.** If you need a change outside your scope, message the owner (or the Lead if unsure) with the exact file, the change and why. Do not "just fix it" in someone else's files.
 - **Scaffold and shared components are Lead-owned.** Page owners must not edit `src/lib/**`, `src/components/**`, `src/styles/{tokens,base,ui,map,shell}.css`, `App.tsx`, `pages/passenger/PassengerLayout.tsx` or route config. New v0.2 shared pieces — `lib/auth.ts`, `components/ReportSheet.tsx`, the extended `types.ts`/`api.ts`, new routes for `/admin`, `/operators/:operatorId` — are Lead-owned; if a prop or method is missing, message the Lead and keep working around it.
-- **Backend owns `backend/**`.** The Postgres migration (`db-migrate`) is a separate planned workstream — not delivered in v0.2; reference schema + plan only.
+- **Backend owns `backend/**`.** PostgreSQL/Supabase support is delivered (adapter + tests); only the hosted Supabase cutover remains, pending founder credentials.
 - **Admin console is its own scope** (`src/pages/admin/**`, `src/styles/admin.css`); it uses shared UI, tokens and `api`/`auth`/`types` but does not edit the operator or passenger pages.
 - **QA and docs are read-mostly.** QA may fix by agreement with the owning agent; docs edits only its six files. Neither edits code unilaterally.
 - **Do not create files outside your scope.** No stray `notes.md`, scratch scripts or copies. Keep each file under ~500 lines where practical.
-- **Dependencies:** no new npm or pip dependency without Lead approval. Frontend: react, react-dom, react-router-dom, leaflet, lucide-react, fonts. Backend: fastapi, uvicorn, pydantic, pytest, httpx; stdlib otherwise (add `psycopg` with the Postgres adapter later).
+- **Dependencies:** no new npm or pip dependency without Lead approval. Frontend: react, react-dom, react-router-dom, leaflet, lucide-react, fonts. Backend: fastapi, uvicorn, pydantic, pytest, httpx, `psycopg[binary]` (PostgreSQL adapter); `pgserver` is dev/test only (`requirements-dev.txt`); stdlib otherwise.
 - **Legacy note:** the repo's 2024 C++ route-master prototype is removed; the v0.2 rebuild replaces it in place. Old `claude-flow`/YOLO/VLM instructions from an unrelated project are superseded — do not revive them.
 
 ---
@@ -123,7 +123,7 @@ Work is tracked on the **shared Agent Teams task board** (tools: `team_task_list
 7. **Release if you stop.** If you cannot finish (blocked, out of scope, out of time), `action: "release"` with a short status in the task or a message to the Lead. Do not leave a claimed task silently idle.
 8. **Board tools unavailable?** (e.g. running in a CLI session that cannot reach the board.) Ask the Lead to claim/reassign the task to you and to mark it complete on your report; do not invent a parallel board or edit docs to track status.
 
-**v0.2 dependency order (roughly):** Lead scaffold + contracts → `backend` v0.2 API/seed/tests → Postgres migration is **deferred** (reference schema + plan only; `db-migrate` workstream not delivered — transport failures) → `admin`/`operator`/`driver`/passenger page work in parallel against the contract → Lead integration + new icon + build → QA v0.2 audit → Lead screenshots → docs final pass and verification → commit/tag/force-push. Do not block on the whole chain: start against the contract.
+**v0.2 dependency order (roughly):** Lead scaffold + contracts → `backend` v0.2 API/seed/tests → `admin`/`operator`/`driver`/passenger page work in parallel against the contract → Lead integrates, adds PostgreSQL/Supabase adapter + tests (after backend landed; delivered 18 Dec) → QA/docs/verification → GitHub force-push (`v0.2.0-limpopo`).
 
 **Task hygiene:** one deliverable per task; concrete acceptance criteria; scopes relative to the repo root; add `blocked_by` only for real dependencies; report deviations in the completion message and, if they affect design/product, ask the Lead to record them in the canonical docs.
 
@@ -142,7 +142,7 @@ Work is tracked on the **shared Agent Teams task board** (tools: `team_task_list
 | Product scope, priorities, cuts (v0.2) | Lead (with founder) | `docs/PRODUCT.md`, task board |
 | API shapes, auth model, seed data, error codes | Lead | `docs/API-V0.2.md` (+ `API.md`) |
 | UX flows, page ownership, shared component props, new routes | Lead | `docs/DESIGN-V0.2.md` (+ `DESIGN.md`) |
-| Live DB/hosting, env, Supabase schema approach | Lead + `db-migrate` | `docs/DEPLOYMENT.md`, `backend/supabase/schema.sql` |
+| Live DB/hosting, env, PostgreSQL adapter + Supabase cutover | Lead (db workstream absorbed) | `docs/DEPLOYMENT.md`, `backend/supabase/`, `backend/app/db_pg.py`, `tests/test_postgres.py` |
 | Implementation details inside an owned area | Area owner | code / task report |
 | Changing a frozen contract | Lead only, after checking both sides | API-V0.2.md / DESIGN-V0.2.md |
 | Adding a dependency, changing the stack | Lead | README.md / task report |
@@ -228,13 +228,15 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 - **Owner/admin code:** set `$env:TH_ADMIN_CODE="your-demo-code"` before starting, or read the generated code from `backend/data/admin-code.txt` (written on first startup when env is unset, gitignored; also printed to stderr). Never commit a real code or `admin-code.txt`.
 - **Demo staff codes:** operator `PM-7K4Q2X` (Polokwane Metro) / `LC-9T2M8V` (Limpopo Coaches); driver 6-digit codes as in [README.md](../README.md) / [API-V0.2.md §7.5](API-V0.2.md). Demo only — rotate before live.
 
-### Postgres / Supabase (planned — not wired in v0.2)
+### Postgres / Supabase
 ```powershell
-# v0.2 runs on SQLite only. DATABASE_URL is NOT read by the app yet.
-# Reference DDL: backend/supabase/schema.sql   Migration plan: backend/supabase/README.md
-# Next sprint: adapter + tests, then set DATABASE_URL (Supabase session pooler) and run.
+# defaults to SQLite (backend/data/transithub.db). For Postgres/Supabase set DATABASE_URL:
+$env:DATABASE_URL = "postgresql://postgres.<ref>:<password>@<session-pooler-host>:5432/postgres?sslmode=require"
+$env:TH_ADMIN_CODE = "<long-random-owner-code>"
+.\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+# first boot creates the schema + seeds an empty DB; TH_RESET=1 forces rebuild (demo only).
 ```
-- **Status:** PostgreSQL/Supabase support is **deferred** — the v0.2 backend runs on SQLite. The reference schema (18 tables) and migration plan are delivered; the `db-migrate` workstream was not completed (subagent transport failures + no Supabase credentials). Never commit `DATABASE_URL`, passwords or service keys. See [DEPLOYMENT.md](DEPLOYMENT.md) for the Supabase plan, single-host SQLite hosting, backups and the Google One/Firebase comparison.
+- **Status:** implemented & verified locally (18 Dec 2026) — `db_pg.py` adapter, row locks for purchases/refunds, 6 integration tests (`TEST_DATABASE_URL=... pytest tests/test_postgres.py -q`), 78/78 API checks on a Postgres-backed server. **Hosted Supabase cutover pending founder credentials** — follow [DEPLOYMENT.md](DEPLOYMENT.md) §2 and `backend/supabase/README.md`. Never commit `DATABASE_URL`, passwords or service keys. When `DATABASE_URL` is set, `TH_DB_PATH` is ignored.
 
 ### Frontend
 ```powershell

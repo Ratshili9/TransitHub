@@ -6,7 +6,7 @@
 
 A South African bus-transit platform for the people who find buses hardest to use — first-time riders, the friends they pay for, the drivers who carry them and the operators who run the service.
 
-**v0.2 · Limpopo launch** · Passenger PWA · Driver console · Operator dashboard · Platform-owner Admin console · FastAPI + SQLite
+**v0.2 · Limpopo launch** · Passenger PWA · Driver console · Operator dashboard · Platform-owner Admin console · FastAPI + SQLite / PostgreSQL (Supabase)
 **Fictional operators, drivers, routes, ratings and demo sponsors · simulated buses · demo credits only — no real money**
 
 Started by the TransitHub team on **27 April 2024** · Rebuilt for the Limpopo launch, **2026** · [github.com/Ratshili9/TransitHub](https://github.com/Ratshili9/TransitHub)
@@ -129,6 +129,7 @@ Passengers need no credentials: the wallet is created automatically on first use
 - **Public profiles & rider reports:** driver + operator cards when tapping a bus; public operator page `/operators/:operatorId`; “Report a concern” (reckless driving, rude behaviour, unsafe vehicle, missed stop, other) from the map bus card and boarding pass — anonymous to operators/admins, rate-limited (5/device/hour), resolvable in Operator + Admin consoles. No driver phone numbers or contact details are collected or shown.
 - **Sponsored ads on Home** (clearly labelled “Sponsored · Demo sponsor”), managed in Admin; fictional advertisers (Baobab Mobile, Sunrise Bakery Polokwane).
 - **Map:** Limpopo routes; Esri World Street Map tiles with OSM fallback (OSM's public tile servers rate-limit demo IPs; CARTO now needs a key). Selected-bus sheet now includes driver, operator, report, and the live bus list.
+- **Live database ready:** PostgreSQL/Supabase support via `DATABASE_URL` (`backend/app/db_pg.py`): same schema/seed/features on Postgres, schema auto-created on first start, wallet row locks for concurrent purchases/refunds, idempotent retries; verified with 6 Postgres integration tests + 78/78 API checks on a Postgres-backed server (hosted Supabase project pending your credentials). SQLite stays the default for the laptop demo and single-host pilot.
 - **Docs & deployment:** [docs/API-V0.2.md](docs/API-V0.2.md), [docs/DESIGN-V0.2.md](docs/DESIGN-V0.2.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/QA-REPORT.md](docs/QA-REPORT.md); `Dockerfile`, `render.yaml`, `.env.example`, `backend/supabase/schema.sql`.
 
 See [docs/PRODUCT.md](docs/PRODUCT.md) for scope, risks, commercial hypothesis and open questions.
@@ -137,8 +138,8 @@ See [docs/PRODUCT.md](docs/PRODUCT.md) for scope, risks, commercial hypothesis a
 
 ## Live database & hosting (the short answer)
 
-- **v0.2 runs on SQLite** and is ready for a single-host pilot today (Dockerfile + `render.yaml`; DB on a persistent disk; daily backup = copy one file). This is what the demo and 121 tests use.
-- **Supabase (PostgreSQL)** is the recommended live database and the right home for future file buckets. Its schema (`backend/supabase/schema.sql`) and migration plan (`backend/supabase/README.md`) are ready, but the `DATABASE_URL` adapter is **not wired in yet** — first task of the live-DB sprint (~1–2 days once you have a Supabase project + credentials). The app does not read `DATABASE_URL` today.
+- **SQLite (default) — ready for a single-host pilot today:** the demo and 121 SQLite tests run on it; Dockerfile + `render.yaml`, DB on a persistent disk, daily backup = copy one file. Zero extra services for January.
+- **Supabase (PostgreSQL) — supported and verified locally:** set `DATABASE_URL` (a Supabase session-pooler URI) and the same app runs on Postgres — startup creates the schema and seeds an empty DB; 6 Postgres integration tests (concurrent double-spend, idempotent retry, restart persistence, admin/operator/driver/report flows) and the full 78/78 API suite pass on a Postgres-backed server. **What's left is the hosted cutover:** create the Supabase project (needs your credentials) and follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) §2 — ~15–30 minutes. Supabase is also the right home for future file buckets.
 - **Google AI Pro's 5 TB = Google One storage for Gmail/Drive/Photos — not an app database or public bucket.** Use it for design files, pitch videos and backups. Firebase/Google Cloud Storage buckets are a separate Google Cloud product (Blaze billing required for Firebase Storage since Feb 2026; no relational DB); raw GCS is cheap for bytes but you build DB/auth/API yourself. Supabase bundles Postgres + storage buckets + auth in one dashboard (Free; Pro from $25/mo with 8 GB DB disk + 100 GB file storage). **What's still needed to go live:** your Supabase/host credentials (none exist in the build environment), so no public URL is live yet.
 - Full details, costs, sources and security checklist: **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
 
@@ -163,7 +164,7 @@ See [docs/PRODUCT.md](docs/PRODUCT.md) for scope, risks, commercial hypothesis a
 | **Long-distance** | Information + alerts only; no seat inventory/bookings (Phase 2). |
 | **PWA / offline** | Installable; app shell + static assets cached by service worker; API data never cached. |
 | **Accessibility** | Larger text, labels/focus states, keyboard booking, map list equivalents, report/admin forms accessible; v0.1 contrast issue fixed and retested. No formal WCAG 2.2 AA / screen-reader audit yet. English only. |
-| **Live hosting / Postgres** | Not yet — SQLite single-host deployment ready; Supabase schema + plan ready, adapter pending founder credentials. |
+| **Live database / hosting** | **PostgreSQL/Supabase support implemented** (`DATABASE_URL`; verified locally against Postgres, 6 PG tests + 78/78 API checks); **SQLite** default ready for single-host deploy; **hosted Supabase project + public URL still pending founder credentials** (no hosted cutover yet). |
 
 **Not in v0.2 (do not claim):** real payments or top-ups, PIN/account recovery, individual staff accounts/2FA/login rate limiting, long-distance bookings/seat reservations, real GPS tracking, push notifications, native apps, extra languages, operator/ad billing, real operator data, cloud-provisioned production service.
 
@@ -177,11 +178,11 @@ See [docs/PRODUCT.md](docs/PRODUCT.md) for scope, risks, commercial hypothesis a
 | Operator & Admin UI | Same React app at `/operator` and `/admin`, desktop-first | One codebase, shared API/types/design tokens; clear role logins |
 | Map | **Leaflet** + Esri World Street Map tiles (OSM fallback), no key for the demo | Route polylines + moving markers + stop lists; non-fatal tile failure; plug in your own licensed tiles for production |
 | Backend | **Python 3 + FastAPI**, Pydantic, asyncio simulation tick, DB-backed sessions | Typed, testable, one process serves UI + API + health |
-| Database | **SQLite** (v0.2); **PostgreSQL/Supabase** schema + plan ready for migration | Zero setup for the January pilot; relational design maps 1:1 to Postgres |
+| Database | **SQLite** default (demo + single-host pilot); **PostgreSQL/Supabase** via `DATABASE_URL` (adapter `db_pg.py`; 6 PG integration tests) | Zero setup for the laptop demo; same SQL runs on Postgres/Supabase when you're ready to go live |
 | Money model | Demo **credits** (1 credit = R1), 4-digit PIN, no PSP | Tests the founder's credits + PIN + no-login model without payment risk |
-| Tests | **pytest + httpx** — 121 tests | Contract-level proof of auth/scoping, wallet/passes, driver, operator, admin, simulator, SPA |
-| Hosting | Docker image + `render.yaml`; SQLite on a persistent disk; any HTTPS host | One container, one origin, cheap and fast to stand up |
-| Later | Supabase (Postgres + Storage), Expo/React Native driver app, PSP | When real operators/payments arrive |
+| Tests | **pytest + httpx** — 121 SQLite tests + 6 Postgres integration tests (`TEST_DATABASE_URL`) | Contract-level proof of auth/scoping, wallet/passes, driver, operator, admin, simulator, SPA; Postgres concurrency/idempotency/persistence |
+| Hosting | Docker image + `render.yaml`; SQLite on a persistent disk **or** `DATABASE_URL` → Supabase Postgres; any HTTPS host | One container, one origin, cheap and fast to stand up; hosted cutover pending credentials |
+| Later | Supabase Storage buckets (images/logos), Expo/React Native driver app, PSP, pooling for multi-instance | When real operators/payments arrive |
 
 ---
 
@@ -189,10 +190,10 @@ See [docs/PRODUCT.md](docs/PRODUCT.md) for scope, risks, commercial hypothesis a
 
 ```
 Transithub/
-├─ backend/                  FastAPI app, SQLite schema/seed, simulator, auth, tests
-│  ├─ app/                   main, db, seed(_data), sim, auth, wallet, passes, driver, operator, admin, ads, public, catalog, shapes
-│  ├─ tests/                 121 pytest tests (auth, admin, driver, operator, passes, public, sim, spa, flow)
-│  ├─ supabase/              schema.sql + migration README (PostgreSQL/Supabase — planned, not wired in v0.2)
+├─ backend/                  FastAPI app (SQLite + PostgreSQL adapter), schema/seed, simulator, auth, tests
+│  ├─ app/                   main, db, db_pg (Postgres adapter), seed(_data), sim, auth, wallet, passes, driver, operator, admin, ads, public, catalog, shapes
+│  ├─ tests/                 121 SQLite pytest tests + test_postgres.py (6 PG integration tests)
+│  ├─ supabase/              PostgreSQL/Supabase schema.sql + cutover guide (adapter implemented & verified locally)
 │  ├─ requirements.txt · pytest.ini · README.md · data/transithub.db (generated, git-ignored)
 ├─ frontend/                 React + TypeScript + Vite PWA
 │  ├─ public/                manifest, service worker (v4), NEW “Sunrise Route” icons + favicon
@@ -207,7 +208,7 @@ Transithub/
 │  └─ dist/                  production build (generated, git-ignored)
 ├─ docs/                     API.md, DESIGN.md (v0.1) · API-V0.2.md, DESIGN-V0.2.md (current) · PRODUCT.md · TEAM.md · DEPLOYMENT.md · QA-REPORT.md · screenshots/ (17)
 ├─ scripts/                  start-demo.ps1, dev.ps1, make_icons.py, qa-smoke.mjs, qa-shots.mjs — see scripts/README.md
-├─ Dockerfile · render.yaml · .env.example · .dockerignore
+├─ Dockerfile · render.yaml · .env.example · .dockerignore (backend/requirements-dev.txt adds local Postgres test tooling)
 ├─ README.md · AGENTS.md · CLAUDE.md · GEMINI.md
 ```
 
@@ -221,7 +222,7 @@ Roughly: **2 fictional operators · 6 routes (3 local, 3 long-distance) · 20 st
 |---|---|
 | [docs/PRODUCT.md](docs/PRODUCT.md) | Product brief, Limpopo launch, personas, scope in/out, roles & auth model, reports/ads/regions, wallet risks, accessibility, commercial hypothesis, roadmap, open questions. |
 | [docs/API-V0.2.md](docs/API-V0.2.md) + [docs/DESIGN-V0.2.md](docs/DESIGN-V0.2.md) | Frozen v0.2 contracts: auth, all new/changed endpoints, Limpopo seed data, admin/driver/report/ads rules; UX brief for every new/changed screen. Baseline: [API.md](docs/API.md), [DESIGN.md](docs/DESIGN.md). |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Going live: SQLite single-host + Docker/Render, Supabase/Postgres migration plan, env vars, security checklist, Google One 5 TB vs Firebase vs Supabase, smoke test, troubleshooting. |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Going live: SQLite single-host + Docker/Render, Supabase/Postgres cutover (implemented; host steps), env vars, security checklist, Google One 5 TB vs Firebase vs Supabase, smoke test, troubleshooting. |
 | [docs/TEAM.md](docs/TEAM.md) | Roles (Lead, Claude backend, Gemini frontend, `admin`, QA, docs), ownership, task board, git/GitHub flow, Definition of Done; original project history (started 27 April 2024). |
 | [docs/QA-REPORT.md](docs/QA-REPORT.md) | Independent QA report (v0.1 full audit + v0.2 verification update), defects/residual risks. |
 | [AGENTS.md](AGENTS.md) · [CLAUDE.md](CLAUDE.md) · [GEMINI.md](GEMINI.md) | Short project entry points for Codex/DeepSeek, Claude Code and Gemini CLI. |

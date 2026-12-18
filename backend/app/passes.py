@@ -17,7 +17,7 @@ from .core import (
     utcnow,
 )
 from .catalog import operator_available
-from .db import get_db, write_tx
+from .db import get_db, lock_pass, lock_wallet, write_tx
 from .schemas import PassCreateBody, QuoteBody
 from .sim import build_live_trip
 from .wallet_logic import (
@@ -253,6 +253,10 @@ def create_pass(
     valid_until = iso(now + timedelta(minutes=PASS_VALID_MINUTES))
 
     with write_tx(conn):
+        # Postgres: serialize purchases for this wallet before re-checking idempotency /
+        # balance so two concurrent taps cannot both spend the same credits. (No-op on
+        # SQLite, where BEGIN IMMEDIATE already holds the write lock.)
+        lock_wallet(conn, wallet["id"])
         # Re-check idempotency inside the write lock (two concurrent retries).
         if idem_key:
             existing = conn.execute(
@@ -354,6 +358,9 @@ def cancel_pass(pass_id: str, request: Request, conn: sqlite3.Connection = Depen
     device_id = require_device_id(request)
     wallet = ensure_wallet(conn, device_id)
     with write_tx(conn):
+        # Serialize cancel/refund on this wallet + pass (Postgres row locks; no-op on SQLite).
+        lock_wallet(conn, wallet["id"])
+        lock_pass(conn, pass_id)
         pass_row = get_wallet_pass_row(conn, wallet["id"], pass_id)
         if pass_row is None:
             raise ApiError(404, "PASS_NOT_FOUND", "We couldn't find that pass on this device.")

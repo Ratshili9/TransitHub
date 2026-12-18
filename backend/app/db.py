@@ -263,13 +263,28 @@ CREATE INDEX IF NOT EXISTS idx_reports_device ON reports(reporter_device_id, cre
 """
 
 
+def is_pg_target(target: Optional[str]) -> bool:
+    """True when the DB target is a PostgreSQL DSN (Supabase / local Postgres)."""
+    t = (target or "").strip().lower()
+    return t.startswith("postgres://") or t.startswith("postgresql://")
+
+
 def get_db_path() -> str:
-    """Resolve the SQLite DB path at call time so ``TH_DB_PATH`` can change per run/test."""
+    """Resolve the DB target at call time: ``DATABASE_URL`` (Postgres) wins over ``TH_DB_PATH`` (SQLite)."""
+    dsn = os.environ.get("DATABASE_URL", "").strip()
+    if dsn:
+        return dsn
     return os.environ.get("TH_DB_PATH") or str(DEFAULT_DB_PATH)
 
 
-def connect(db_path: Optional[str] = None) -> sqlite3.Connection:
-    path = db_path or get_db_path()
+def connect(db_path: Optional[str] = None):
+    """Open a connection to the configured DB: PostgreSQL when the target is a DSN, else SQLite."""
+    target = (db_path or get_db_path()).strip()
+    if is_pg_target(target):
+        from .db_pg import connect_pg
+
+        return connect_pg(target)
+    path = target
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, timeout=10.0, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
@@ -278,6 +293,28 @@ def connect(db_path: Optional[str] = None) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     return conn
+
+
+def is_pg(conn) -> bool:
+    """True for the PostgreSQL adapter connection (used to add row locks)."""
+    return getattr(conn, "dialect", None) == "postgres"
+
+
+def lock_wallet(conn, wallet_id: str) -> None:
+    """Serialize balance-changing work on one wallet (Postgres: SELECT ... FOR UPDATE).
+
+    SQLite already serializes writers via ``BEGIN IMMEDIATE``; on Postgres this row
+    lock stops two concurrent purchases/refunds from reading the same stale balance.
+    Must be called inside ``write_tx(conn)``.
+    """
+    if is_pg(conn):
+        conn.execute("SELECT id FROM wallets WHERE id = ? FOR UPDATE", (wallet_id,)).fetchone()
+
+
+def lock_pass(conn, pass_id: str) -> None:
+    """Serialize status changes on one pass (Postgres row lock) inside ``write_tx``."""
+    if is_pg(conn):
+        conn.execute("SELECT id FROM passes WHERE id = ? FOR UPDATE", (pass_id,)).fetchone()
 
 
 def _remove_db_files(path: str) -> None:
@@ -290,17 +327,14 @@ def _remove_db_files(path: str) -> None:
             pass
 
 
-def create_schema(conn: sqlite3.Connection) -> None:
+def create_schema(conn) -> None:
     conn.executescript(SCHEMA_SQL)
 
 
-def init_db(db_path: Optional[str] = None, reset: bool = False) -> None:
-    """Create/seed the database if needed. ``TH_RESET=1`` wipes and reseeds."""
-    path = db_path or get_db_path()
+def _init_sqlite(path: str, reset: bool) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     if reset:
         _remove_db_files(path)
-
     conn = connect(path)
     try:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -327,24 +361,83 @@ def init_db(db_path: Optional[str] = None, reset: bool = False) -> None:
             pass
 
 
+def _init_postgres(dsn: str, reset: bool) -> None:
+    """Create/seed the Postgres schema. Only TransitHub's own tables are touched on reset."""
+    from .db_pg import PgConnection, drop_app_tables
+
+    conn = connect(dsn)
+    try:
+        if reset:
+            drop_app_tables(conn)
+        has_tables = (
+            conn.execute("SELECT to_regclass('public.trips') AS reg").fetchone()["reg"] is not None
+        )
+        version: Optional[int] = None
+        if has_tables:
+            try:
+                row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+                version = int(row["value"]) if row is not None else None
+            except Exception:
+                version = None
+        has_rows = False
+        if has_tables and version == SCHEMA_VERSION:
+            try:
+                has_rows = conn.execute("SELECT COUNT(*) AS n FROM trips").fetchone()["n"] > 0
+            except Exception:
+                has_rows = False
+        if reset or not has_tables or version != SCHEMA_VERSION or not has_rows:
+            drop_app_tables(conn)
+            create_schema(conn)
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES ('schema_version', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (str(SCHEMA_VERSION),),
+            )
+            from .seed import seed_database
+
+            seed_database(conn)
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def init_db(db_path: Optional[str] = None, reset: bool = False) -> None:
+    """Create/seed the DB if needed. ``TH_RESET=1`` wipes and reseeds (demo only).
+
+    ``DATABASE_URL`` (Postgres) takes precedence over ``TH_DB_PATH`` (SQLite).
+    """
+    target = (db_path or get_db_path()).strip()
+    if is_pg_target(target):
+        _init_postgres(target, reset)
+    else:
+        _init_sqlite(target, reset)
+
+
 @contextmanager
-def write_tx(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
-    """Serialised write transaction. Rolls back on any exception."""
+def write_tx(conn) -> Iterator:
+    """Atomic write transaction. Rolls back on any exception.
+
+    SQLite: ``BEGIN IMMEDIATE`` takes the write lock up front.
+    Postgres: ``BEGIN`` (the adapter maps BEGIN IMMEDIATE -> BEGIN); callers that
+    read-then-write a balance/pass add row locks via ``lock_wallet`` / ``lock_pass``.
+    """
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield conn
     except BaseException:
         try:
             conn.execute("ROLLBACK")
-        except sqlite3.Error:
+        except Exception:
             pass
         raise
     else:
         conn.execute("COMMIT")
 
 
-def get_db(request: Request) -> Iterator[sqlite3.Connection]:
-    """FastAPI dependency: per-request SQLite connection."""
+def get_db(request: Request) -> Iterator:
+    """FastAPI dependency: per-request DB connection (SQLite or PostgreSQL)."""
     path = getattr(request.app.state, "db_path", None) or get_db_path()
     conn = connect(path)
     try:

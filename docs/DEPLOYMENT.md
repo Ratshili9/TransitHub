@@ -1,8 +1,8 @@
 # TransitHub v0.2 — Live Database & Deployment Guide
 
-> **TL;DR (17 Dec 2026)** — The v0.2 pilot runs on **SQLite** and is ready to deploy as a **single HTTPS host** today: one FastAPI process serves the PWA + API, with the SQLite file on a persistent disk. A `Dockerfile` + `render.yaml` are included; budget ~30 minutes for a first deploy. **Nothing is publicly hosted yet** — no hosting account or cloud credentials exist in the build environment, so the live URL step is yours (or send me the host + Supabase credentials and I'll finish it).
+> **TL;DR (updated 18 Dec 2026)** — Two working paths: **(A) SQLite on one HTTPS host** (default; ready today; `Dockerfile` + `render.yaml`; DB on a persistent disk; ~30 min) or **(B) Supabase PostgreSQL** (`DATABASE_URL`; adapter implemented & verified locally; create the hosted project + set the env var; ~15–30 min — §2). **Nothing is publicly hosted yet** — no hosting account or cloud credentials exist in the build environment, so the live URL step is yours (or send the host + Supabase credentials and I'll finish it).
 >
-> **Live database:** **Supabase (PostgreSQL)** is the recommended next step and the right long-term home for TransitHub's data + file buckets. The reference schema (`backend/supabase/schema.sql`, 18 tables) and migration plan (`backend/supabase/README.md`) are ready, but the `DATABASE_URL` adapter is **not wired into the app yet** — that is the first task of the live-DB sprint (~1–2 days with a Supabase project + credentials). v0.2 does not read `DATABASE_URL`.
+> **Live database:** **PostgreSQL/Supabase support is implemented** (`backend/app/db_pg.py`; schema auto-created/seeded on first boot). Verified against a local PostgreSQL on 18 Dec 2026: **6 Postgres integration tests** (incl. concurrent double-spend, idempotent retry, restart persistence) and **78/78 API checks** on a Postgres-backed server. **What's still pending is the hosted Supabase project + cutover** (needs founder credentials) — §2 has the exact steps. SQLite remains the default and is ready for a single-host pilot today.
 >
 > **Google AI Pro 5 TB is not an app database or bucket.** It is Google One consumer storage for Gmail, Google Drive and Google Photos. Use it for design files, pitch videos and backups. Firebase/Google Cloud Storage *can* hold files, but are a separate Google Cloud product with Blaze billing; Supabase is the recommended home for the database and (later) files. Details in §5.
 
@@ -10,7 +10,7 @@
 
 ## 1. Architecture
 
-**Today (v0.2, SQLite — works):**
+**Option A — SQLite single host (default; works now):**
 
 ```
 Passenger PWA · Driver console · Operator dashboard · Admin console
@@ -27,10 +27,10 @@ Passenger PWA · Driver console · Operator dashboard · Admin console
              • 1 instance, zero extra services, trivial backups (copy the file)
 ```
 
-**Next (live DB — planned, schema ready):**
+**Option B — Supabase PostgreSQL (implemented; hosted cutover pending credentials):**
 
 ```
-FastAPI app  ──DATABASE_URL──►  Supabase PostgreSQL (managed, backups, multi-instance)
+FastAPI app  ──DATABASE_URL──►  Supabase PostgreSQL (managed, backups, multi-instance; adapter db_pg.py)
 FastAPI app  ──HTTPS────────►  Supabase Storage bucket (ad images, operator logos, driver docs)
 ```
 
@@ -47,22 +47,24 @@ FastAPI app  ──HTTPS────────►  Supabase Storage bucket (ad
 | Mode | Supported in v0.2? | How |
 |---|---|---|
 | SQLite | ✅ Yes — default; the demo + 121 pytest tests run on it | `TH_DB_PATH` (default `backend/data/transithub.db`); `TH_RESET=1` wipes & reseeds (demo only) |
-| PostgreSQL / Supabase | ❌ Not wired yet — **schema + plan ready** | `backend/supabase/schema.sql` + `backend/supabase/README.md`; `DATABASE_URL` is ignored by the app today |
+| PostgreSQL / Supabase | ✅ **Implemented & verified locally** (18 Dec 2026); hosted cutover pending credentials | Set `DATABASE_URL` (e.g. Supabase Session pooler URI). Startup creates schema (`schema_version` in `meta`) + seeds an empty DB. `tests/test_postgres.py` (6) + 78/78 API checks on a Postgres-backed server. Guide: `backend/supabase/README.md` |
 
-**Is SQLite okay for the January Limpopo pilot?** For one FastAPI process, a pilot audience and a persistent disk with scheduled backups — yes. It is simple, fast, and already end-to-end verified. Move to Supabase when you need managed backups/PITR, multiple instances or real concurrent operator write volume (and before you add file uploads).
+**Which should you pick for January?** SQLite on one host is the zero-extra-services option for a pilot demo; it is simple, fast and end-to-end verified. Supabase is the right home for real operations (managed backups/PITR, multiple instances, file buckets) and is now supported — the only remaining step is creating the hosted project and setting `DATABASE_URL`.
 
-### 2.2 Supabase / PostgreSQL migration (next sprint, ~1–2 days)
+### 2.2 Supabase / PostgreSQL — cutover (implemented; ~15–30 min with credentials)
 
-Full plan in [`backend/supabase/README.md`](../backend/supabase/README.md). Short version:
+The adapter and concurrency handling are done and tested locally. Full details + evidence: [`backend/supabase/README.md`](../backend/supabase/README.md). Short version:
 
 1. Create the Supabase project (region closest to South Africa; strong DB password).
-2. Run `backend/supabase/schema.sql` in the SQL Editor (or `psql "$DATABASE_URL" -f …`) — or let the app create tables once the adapter lands.
-3. Add `psycopg[binary]`; implement the `DATABASE_URL` adapter (same `conn.execute(...)` API; `?`→`%s`; `write_tx` atomic with `SELECT … FOR UPDATE` on wallet rows for double-spend safety; `init_db` seeds when empty; `TH_RESET=1` only for demo resets).
-4. Copy the **Session pooler** connection string (port 5432) into `DATABASE_URL`; if using the transaction pooler (6543), disable prepared statements. Keep `sslmode=require`.
-5. Add `backend/tests/test_postgres.py` (skippable without `TEST_DATABASE_URL`), run the smoke list in §6 against the hosted app, then retire SQLite for production.
-6. Seed note: `seed.py` inserts the **fictional Limpopo demo network**; for a real launch, onboard real operators in `/admin` and remove/suspend the demo ones (or replace `seed_data.py`).
-7. Backfill from SQLite only if needed (demo credits/wallets aren't worth migrating; a fresh DB + real onboarding is cleaner).
-8. For local Postgres testing on Windows without Docker: `pip install pgserver` (bundled Postgres) → start on a spare port → point `TEST_DATABASE_URL` at it.
+2. **Project Settings → Database → Connection string**: copy the **Session pooler** URI (port 5432 on the pooler host; IPv4-friendly). The transaction pooler (6543) also works — the adapter disables prepared statements (`prepare_threshold=None`). Keep `?sslmode=require`.
+3. Set env on the API host: `DATABASE_URL="postgresql://postgres.<ref>:<password>@<pooler-host>:5432/postgres?sslmode=require"`, `TH_ADMIN_CODE=<long-random-code>`, optionally `TH_CORS_ORIGINS`. **Do not set `TH_DB_PATH` or `TH_RESET` on the live host.**
+4. Start the app. On first boot it creates the 18-table schema (`schema_version` in `meta`), seeds the Limpopo demo network if `trips` is empty, and runs on Postgres. (Alternative: run `backend/supabase/schema.sql` in the SQL Editor / `psql`, then start — it detects the schema and seeds empty tables.) Subsequent boots leave data alone; **restart persistence is tested**.
+5. **Verify on the hosted project:** run the smoke list in §6, sign in as owner at `/admin`, buy a pass, check it on the driver manifest, onboard/suspend a test operator, resolve a report. Re-run `scripts/qa-api-v02.py` against the hosted URL if you like (`QA_BASE_URL=https://…` — it mutates data; use a staging project or reset afterwards).
+6. Remove `TH_RESET` if you used it once. **Rotate every demo code** (`/admin → Operators`, `/operator → Drivers`) and replace/suspend the fictional demo operators before real riders. Take a backup before onboarding real data.
+7. Keep `DATABASE_URL` server-side only (direct/service connection; never in the frontend). Don't expose tables through the Supabase Data API unless you design RLS policies deliberately — the app does not use PostgREST.
+8. **Local test without Docker:** `pip install -r backend/requirements-dev.txt` (adds `pgserver`), start a bundled Postgres, then `TEST_DATABASE_URL=<uri> python -m pytest tests/test_postgres.py -q` → 6 passed. See `backend/supabase/README.md`.
+
+**Verified locally (18 Dec 2026):** 6 Postgres integration tests passed (seed/auth/scoping; full pass→manifest→board→report→refund flow; admin onboarding/suspend/rotate/ads/regions/reports; concurrent double-spend; concurrent idempotent retry; restart persistence + reset) and `scripts/qa-api-v02.py` → 78/78 against a Postgres-backed uvicorn. **Not yet verified:** a hosted Supabase project / real pooler connection (needs your credentials).
 
 ### 2.3 Using Supabase Storage (when needed)
 
@@ -102,8 +104,8 @@ docker run -p 8000:8000 -v transithub-data:/data `
 | `TH_DB_PATH` | Host with disk | Path to the SQLite file (default `backend/data/transithub.db`; Docker image uses `/data/transithub.db`) |
 | `TH_ADMIN_CODE` | **Always on a live/pitch host** | Long random owner-console code (24–32 chars from a password manager). If unset locally, the server generates one into `backend/data/admin-code.txt` on first boot — never commit that file; set the env on hosts with ephemeral disks. |
 | `TH_CORS_ORIGINS` | Recommended | Comma-separated origins, e.g. `https://app.yourdomain.co.za`. Default `*` is fine for the local demo only. |
-| `TH_RESET` | Demo only | `1` once to wipe + reseed; **remove afterwards** (never set on production data). |
-| `DATABASE_URL` | Not used in v0.2 | Reserved for the Postgres migration (§2.2). Leave unset. |
+| `TH_RESET` | Demo only | `1` once to wipe + reseed (SQLite file or TransitHub's Postgres tables only); **remove afterwards** (never set on production data). |
+| `DATABASE_URL` | Live Postgres/Supabase (§2.2) | `postgresql://…` connection string (Supabase session pooler preferred). When set it wins over `TH_DB_PATH`/SQLite. Never commit it. Leave unset for SQLite. |
 
 See [`.env.example`](../.env.example) for a template (never commit a real `.env`).
 
@@ -129,7 +131,7 @@ See [`.env.example`](../.env.example) for a template (never commit a real `.env`
 - [ ] `TH_CORS_ORIGINS` restricted to real origins; HTTPS + custom domain; PWA installs from HTTPS.
 - [ ] **Backups:** copy `transithub.db` at least daily (and before every update); keep a copy off the host (e.g. Google Drive). Restore = stop app, replace the DB file, start app.
 - [ ] **POPIA / legal:** privacy notice, operator terms, a process for rider reports and data-subject requests. The pilot stores anonymous device IDs + reports; real operations need a review.
-- [ ] **Before public scale (pilot blockers):** individual staff accounts + 2FA + login rate limiting (today: shared rotatable access codes), PIN/account recovery for riders, real payment provider + refund policy (today: demo credits only), real AVL/GPS (today: simulated), formal accessibility audit, PostgreSQL migration.
+- [ ] **Before public scale (pilot blockers):** individual staff accounts + 2FA + login rate limiting (today: shared rotatable access codes), PIN/account recovery for riders, real payment provider + refund policy (today: demo credits only), real AVL/GPS (today: simulated), formal accessibility audit, **hosted Supabase cutover + backup/restore drill**, Docker image build on the target host.
 
 **Pilot-grade controls already in v0.2:** separate admin / operator / driver tokens (7-day, DB-backed, revoked on suspend/deactivate/rotate); operator dashboard scoped to the token's company; drivers see only assigned trips; suspended operators disappear from the passenger app and can't sign in; rider reports anonymous to operators/admins; PINs stored PBKDF2-hashed; admin code never shipped to the frontend.
 
@@ -182,6 +184,7 @@ Against the hosted HTTPS URL, in a fresh browser profile (demo wallet starts wit
 4. `/admin` (owner code) → Overview loads; Operators → suspend a test operator → `/api/operators` hides it & operator/driver sign-in is blocked → Activate; create an ad → appears on Home → pause; toggle a region; resolve a report.
 5. Sign out everywhere; restart the service → data still present (disk/volume persisted).
 6. PWA: install from HTTPS; offline reload shows the app shell (API data needs network).
+7. Postgres cutover extra: restart the service and confirm the wallet/pass you just created still exists; check `/api/health`; confirm no `TH_RESET` in env.
 
 ---
 
@@ -196,8 +199,10 @@ Against the hosted HTTPS URL, in a fresh browser profile (demo wallet starts wit
 | Map tiles blank | Demo tiles use Esri; if the network blocks Esri it falls back to OSM (which may rate-limit) — route lines/buses still draw; for production configure your own tile provider |
 | `TH_RESET` wiped demo data on prod | Remove `TH_RESET` from the host env; restore backup / re-onboard |
 | Host health check fails | Check `/api/health`, container logs, disk write permission for the DB file |
-| Supabase migration starts | Follow §2.2 + `backend/supabase/README.md`; keep a SQLite backup and a rollback path |
+| Supabase connection fails | Use the **session pooler** URI (IPv4) + `?sslmode=require`; transaction pooler (6543) also works (prepared statements are disabled). Check the password is URL-encoded, the project is not paused, and the DB password/URI is current. Try `psql "$DATABASE_URL" -c 'select 1'`. |
+| Postgres: duplicate wallet / deadlock on first requests | Concurrent first-contact wallets can race; retry the request once (rare). Wallet purchases/refunds are row-locked and safe; concurrent double-spend + idempotent retry are covered by `tests/test_postgres.py`. |
+| Postgres schema out of date | The app rebuilds only if `meta.schema_version` differs from `SCHEMA_VERSION` (drops TransitHub's tables + reseeds) — back up real data before upgrading. For a manual clean start: set `TH_RESET=1` once on a demo/staging DB only. |
 
 ---
 
-*Last updated: 17 December 2026 · TransitHub v0.2 (Limpopo launch) · This is a working pilot deployment plan, not a substitute for a security review before public launch.*
+*Last updated: 18 December 2026 · TransitHub v0.2 (Limpopo launch) · This is a working pilot deployment plan, not a substitute for a security review before public launch.*

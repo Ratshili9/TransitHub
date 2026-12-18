@@ -1,13 +1,17 @@
 -- TransitHub v0.2 — PostgreSQL / Supabase schema (DDL matching backend/app/db.py)
 --
--- STATUS (v0.2, 17 Dec 2026): the FastAPI backend in this release runs on SQLite
--- (TH_DB_PATH; single-host pilot). This DDL is the ready reference schema for the
--- PostgreSQL/Supabase migration — the DATABASE_URL adapter is NOT wired into the
--- app code yet. See backend/supabase/README.md and docs/DEPLOYMENT.md.
+-- STATUS (v0.2, 18 Dec 2026): PostgreSQL/Supabase support IS implemented in the
+-- backend. Set DATABASE_URL (postgres:// or postgresql://) and startup creates this
+-- schema if missing (schema_version stored in meta) and seeds an empty database.
+-- Verified against a local PostgreSQL instance (backend/tests/test_postgres.py).
+-- SQLite stays the default when DATABASE_URL is unset. Hosted Supabase project
+-- provisioning is pending founder credentials. See backend/supabase/README.md
+-- and docs/DEPLOYMENT.md.
 --
 -- How to use: Supabase Dashboard -> SQL Editor -> paste/run this file, or
 --   psql "$DATABASE_URL" -f schema.sql
--- Then (once the Postgres adapter lands) point DATABASE_URL at the project.
+-- Then set DATABASE_URL to the project's Session pooler connection string and start the app
+-- (auto schema/seed) or run this file first with psql.
 -- The backend connects with the direct Postgres connection string (service role
 -- privileges); never expose DATABASE_URL or DB credentials to the frontend.
 -- Keep Row Level Security enabled with no public policies unless you deliberately
