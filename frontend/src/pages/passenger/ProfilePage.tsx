@@ -13,6 +13,7 @@ import {
   Info,
   Languages,
   LayoutDashboard,
+  MapPin,
   RotateCcw,
   ShieldCheck,
   Type,
@@ -135,7 +136,7 @@ export default function ProfilePage() {
     <div className="page profile-page">
       <header className="profile-head">
         <div className="grow">
-          <div className="eyebrow">This device</div>
+          <div className="eyebrow">Limpopo pilot</div>
           <h1 className="profile-title">Profile</h1>
         </div>
         <Link
@@ -170,9 +171,11 @@ export default function ProfilePage() {
             </span>
             <div className="grow">
               <div className="profile-guest__hi">Hi, {wallet.display_name}</div>
+              <div className="profile-guest__loc">
+                <MapPin size={12} aria-hidden="true" /> Polokwane, Limpopo
+              </div>
               <div className="profile-guest__sub">
-                <ShieldCheck size={13} aria-hidden="true" /> Guest rider · no login needed. Your wallet lives on this
-                device.
+                <ShieldCheck size={13} aria-hidden="true" /> Guest rider · no login needed. Your wallet lives on this device.
               </div>
             </div>
           </div>
@@ -193,7 +196,7 @@ export default function ProfilePage() {
                 onKeyDown={onNameKeyDown}
                 maxLength={MAX_NAME}
                 autoComplete="off"
-                placeholder="e.g. Thandi"
+                placeholder="e.g. Thabo"
                 aria-invalid={nameError ? true : undefined}
                 aria-describedby="profile-name-help"
               />
@@ -368,11 +371,11 @@ export default function ProfilePage() {
         </div>
       </section>
 
-      {/* ---------- Driver / operator ---------- */}
+      {/* ---------- Driver / operator / platform owner ---------- */}
       <section className="profile-section" aria-labelledby="profile-staff-title">
         <div className="section-head">
           <h2 className="section-title" id="profile-staff-title">
-            Driving or running buses?
+            Are you a driver or bus operator?
           </h2>
         </div>
         <div className="profile-staff">
@@ -380,25 +383,42 @@ export default function ProfilePage() {
             <span className="profile-staff__icon" aria-hidden="true">
               <BusFront size={21} />
             </span>
-            <span className="profile-staff__title">Driver console</span>
-            <span className="profile-staff__desc">See who's boarding, where they get off, and report incidents.</span>
+            <span className="profile-staff__title">Driver sign-in</span>
+            <span className="profile-staff__desc">
+              Sign in with your 6-digit driver code to see your trips, who's boarding and report incidents.
+            </span>
             <span className="profile-staff__cta">
-              Open console <ArrowRight size={14} aria-hidden="true" />
+              Sign in <ArrowRight size={14} aria-hidden="true" />
             </span>
           </Link>
           <Link to="/operator" className="profile-staff__card">
             <span className="profile-staff__icon profile-staff__icon--amber" aria-hidden="true">
               <LayoutDashboard size={21} />
             </span>
-            <span className="profile-staff__title">Operator dashboard</span>
-            <span className="profile-staff__desc">Fleet, routes, sales and service alerts for both operators.</span>
+            <span className="profile-staff__title">Operator sign-in</span>
+            <span className="profile-staff__desc">
+              Sign in with your company access code for your dashboard, fleet, drivers, reports and alerts.
+            </span>
             <span className="profile-staff__cta">
-              Open dashboard <ArrowRight size={14} aria-hidden="true" />
+              Sign in <ArrowRight size={14} aria-hidden="true" />
             </span>
           </Link>
         </div>
+        <Link to="/admin" className="profile-owner">
+          <span className="profile-owner__icon" aria-hidden="true">
+            <ShieldCheck size={17} />
+          </span>
+          <span className="grow">
+            <span className="profile-owner__title">Platform owner</span>
+            <span className="profile-owner__desc">
+              Onboard operators, manage sponsored ads, regions and rider reports.
+            </span>
+          </span>
+          <ChevronRight size={17} aria-hidden="true" className="profile-row__chev" />
+        </Link>
         <p className="profile-staff__note">
-          <Info size={13} aria-hidden="true" /> Staff tools are open in this demo — no login required.
+          <Info size={13} aria-hidden="true" /> Driver, operator and platform-owner consoles need a sign-in code in
+          v0.2. Demo codes are listed in the README.
         </p>
       </section>
 
@@ -412,15 +432,22 @@ export default function ProfilePage() {
             <li>
               <span className="profile-about__dot" aria-hidden="true" />
               <span>
-                <strong>Buses are simulated.</strong> Positions, ETAs and crowding are demo estimates — not real GPS,
-                sensors or automatic passenger counting.
+                <strong>Live in Limpopo.</strong> TransitHub is live in Limpopo first — Polokwane and surrounding
+                routes — with Gauteng, Western Cape and the rest of South Africa next on the roadmap.
               </span>
             </li>
             <li>
               <span className="profile-about__dot" aria-hidden="true" />
               <span>
-                <strong>Fictional operators.</strong> Jozi Metro and Highveld Coaches, their routes and drivers are
-                made up for this pilot.
+                <strong>Fictional operators &amp; demo data.</strong> Polokwane Metro and Limpopo Coaches, plus their
+                routes, drivers, ratings and bios, are made up for this pilot.
+              </span>
+            </li>
+            <li>
+              <span className="profile-about__dot" aria-hidden="true" />
+              <span>
+                <strong>Buses are simulated.</strong> Positions, ETAs and crowding are demo estimates — not real GPS,
+                sensors or automatic passenger counting.
               </span>
             </li>
             <li>
@@ -440,8 +467,15 @@ export default function ProfilePage() {
             <li>
               <span className="profile-about__dot" aria-hidden="true" />
               <span>
-                <strong>What's next.</strong> Long-distance seat reservations, real payments and more languages are
-                planned for Phase 2.
+                <strong>Reports &amp; sponsors.</strong> Rider reports go to the operator and the TransitHub team;
+                your name and number are never shared. Sponsored cards are demo sponsors.
+              </span>
+            </li>
+            <li>
+              <span className="profile-about__dot" aria-hidden="true" />
+              <span>
+                <strong>What's next.</strong> Long-distance seat reservations, real payments, more provinces and more
+                languages are planned for later phases.
               </span>
             </li>
           </ul>
@@ -466,8 +500,9 @@ export default function ProfilePage() {
       <footer className="profile-foot">
         <Logo size={30} to="/" />
         <div className="profile-foot__meta">
-          <div className="profile-foot__version">TransitHub · Pilot demo v0.1</div>
+          <div className="profile-foot__version">TransitHub · Limpopo pilot v0.2</div>
           <div className="profile-foot__tag">Buses, made easy. · Fictional data, simulated buses, no real payments.</div>
+          <div className="profile-foot__since">Started April 2024 · Rebuilt for Limpopo, 2026</div>
         </div>
       </footer>
 

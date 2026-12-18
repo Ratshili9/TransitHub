@@ -22,8 +22,8 @@ export interface OperatorTopbarProps {
 }
 
 /**
- * Sticky top bar: warm greeting (Overview) or contextual page title, the
- * Johannesburg date, live-refresh pill using lastUpdated + useNow, refresh button.
+ * Sticky top bar: warm greeting (Overview) or contextual page title, today's
+ * date in South Africa (SAST), live-refresh pill using lastUpdated + useNow, refresh button.
  */
 export default function OperatorTopbar({
   operator,
@@ -55,7 +55,7 @@ export default function OperatorTopbar({
       </div>
 
       <div className="op-topbar__meta">
-        <span className="op-topbar__date" title="Today in Johannesburg (SAST)">
+        <span className="op-topbar__date" title="Today in South Africa (SAST)">
           <CalendarDays size={15} aria-hidden="true" />
           <span>{sastDateLabel(now)}</span>
         </span>

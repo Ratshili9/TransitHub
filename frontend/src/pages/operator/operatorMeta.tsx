@@ -1,13 +1,17 @@
 /**
- * Operator dashboard shared metadata + tiny pure helpers.
- * Everything here is presentation-only; data shapes come from lib/types.
+ * Operator dashboard shared metadata + tiny pure helpers (v0.2 — Limpopo launch).
+ * Presentation-only; data shapes come from lib/types v0.2. No hardcoded operators —
+ * the signed-in company comes from the operator session / overview payload.
  */
 import type { ReactNode } from "react";
 import {
   Bus,
   Clock,
+  Flag,
   Info,
+  MapPin,
   Megaphone,
+  MessageSquare,
   Route as RouteIcon,
   Ticket,
   TriangleAlert,
@@ -19,9 +23,11 @@ import type {
   AlertSeverity,
   AlertType,
   Crowding,
+  DriverStatus,
   Operator,
   OperatorActivity,
   OperatorRoutePerf,
+  ReportCategory,
   ServiceAlert,
   TripStatus,
 } from "../../lib/types";
@@ -29,11 +35,19 @@ import type {
 /* ------------------------------------------------------------------ */
 /* Views                                                               */
 /* ------------------------------------------------------------------ */
-export type OpView = "overview" | "fleet" | "routes" | "alerts";
+export type OpView = "overview" | "fleet" | "routes" | "drivers" | "reports" | "alerts";
 export type AlertTone = "red" | "amber" | "blue";
+export type ReportTone = "red" | "amber" | "blue" | "neutral";
 
 export function isOpView(value: string | null): value is OpView {
-  return value === "overview" || value === "fleet" || value === "routes" || value === "alerts";
+  return (
+    value === "overview" ||
+    value === "fleet" ||
+    value === "routes" ||
+    value === "drivers" ||
+    value === "reports" ||
+    value === "alerts"
+  );
 }
 
 export const VIEW_COPY: Record<Exclude<OpView, "overview">, { title: string; subtitle: string }> = {
@@ -45,6 +59,14 @@ export const VIEW_COPY: Record<Exclude<OpView, "overview">, { title: string; sub
     title: "Routes",
     subtitle: "How each route is performing today — boardings, fare value and on-time running.",
   },
+  drivers: {
+    title: "Drivers",
+    subtitle: "Manage your driver team, assign them to buses and keep their sign-in codes secure.",
+  },
+  reports: {
+    title: "Rider reports",
+    subtitle: "Concerns raised by riders on your buses — review them, resolve them and keep a record.",
+  },
   alerts: {
     title: "Service alerts",
     subtitle: "Publish updates to passengers and resolve alerts raised by operators and drivers.",
@@ -54,56 +76,18 @@ export const VIEW_COPY: Record<Exclude<OpView, "overview">, { title: string; sub
 export const OVERVIEW_SUBTITLE = "Here's how your network is moving today — every figure refreshed live from the demo sim.";
 
 /* ------------------------------------------------------------------ */
-/* Operators                                                           */
+/* Operators (all fields come from the session/overview at runtime)    */
 /* ------------------------------------------------------------------ */
-/** Fallback so the switcher renders instantly; replaced by GET /api/operators when it resolves. */
-export const FALLBACK_OPERATORS: Operator[] = [
-  {
-    id: "jozi-metro",
-    name: "Jozi Metro",
-    short_name: "Jozi Metro",
-    tagline: "Your everyday city bus",
-    color: "#0E6B4F",
-    kind: "local",
-    description: "A fictional Johannesburg city-bus network linking Soweto, Sandton, Roodepoort and the CBD.",
-    operating_area: "Johannesburg",
-  },
-  {
-    id: "highveld-coaches",
-    name: "Highveld Coaches",
-    short_name: "Highveld Coaches",
-    tagline: "Comfortable intercity travel",
-    color: "#4B3FC2",
-    kind: "long_distance",
-    description: "A fictional intercity coach operator linking Johannesburg with Durban and Polokwane.",
-    operating_area: "Johannesburg – Durban – Polokwane",
-  },
-];
-
-export const DEFAULT_OPERATOR_ID = "jozi-metro";
-const OPERATOR_STORAGE_KEY = "th-operator-id";
-
-export function readStoredOperator(operators: Operator[] = FALLBACK_OPERATORS): string {
-  try {
-    const saved = window.localStorage.getItem(OPERATOR_STORAGE_KEY);
-    if (saved && operators.some((op) => op.id === saved)) return saved;
-    if (saved && (saved === "jozi-metro" || saved === "highveld-coaches")) return saved;
-  } catch {
-    /* storage can be unavailable in private mode — fall through */
-  }
-  return DEFAULT_OPERATOR_ID;
-}
-
-export function storeOperator(operatorId: string): void {
-  try {
-    window.localStorage.setItem(OPERATOR_STORAGE_KEY, operatorId);
-  } catch {
-    /* optional persistence */
-  }
-}
-
 export function initialOf(name: string): string {
   return (name.trim().charAt(0) || "T").toUpperCase();
+}
+
+/** "Tebogo Mokoena" → "TM" (two initials, falls back to one). */
+export function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
 }
 
 export function operatorKindLabel(kind: Operator["kind"]): string {
@@ -112,12 +96,18 @@ export function operatorKindLabel(kind: Operator["kind"]): string {
   return "Mixed network";
 }
 
+export function operatorKindShort(kind: Operator["kind"]): string {
+  if (kind === "local") return "Local city bus";
+  if (kind === "long_distance") return "Long-distance coach";
+  return "Mixed network";
+}
+
 export function routeKindLabel(kind: string): string {
   return kind === "long_distance" ? "Long-distance coach" : "Local bus";
 }
 
 /* ------------------------------------------------------------------ */
-/* Date / greeting (always Africa/Johannesburg)                        */
+/* Date / greeting (always Africa/Johannesburg / SAST)                 */
 /* ------------------------------------------------------------------ */
 const SAST = "Africa/Johannesburg";
 
@@ -235,6 +225,10 @@ export function statusMeta(status: TripStatus): {
   }
 }
 
+export function driverStatusMeta(status: DriverStatus): { label: string; tone: "green" | "neutral" } {
+  return status === "active" ? { label: "Active", tone: "green" } : { label: "Inactive", tone: "neutral" };
+}
+
 /** Load bar tone follows the same honest drivers as CrowdingPill: full → red, standing → amber. */
 export function loadTone(crowding: Crowding, occupancyPercent: number): "green" | "amber" | "red" {
   if (crowding === "full") return "red";
@@ -257,6 +251,37 @@ export function averageLoad(fleet: { occupancy_percent: number }[]): number {
   if (fleet.length === 0) return 0;
   return Math.round(fleet.reduce((sum, row) => sum + row.occupancy_percent, 0) / fleet.length);
 }
+
+/* ------------------------------------------------------------------ */
+/* Rider reports                                                       */
+/* ------------------------------------------------------------------ */
+export function reportCategoryMeta(category: ReportCategory): {
+  label: string;
+  tone: ReportTone;
+  icon: ReactNode;
+} {
+  switch (category) {
+    case "reckless_driving":
+      return { label: "Reckless driving", tone: "red", icon: <TriangleAlert size={17} aria-hidden="true" /> };
+    case "rude_behaviour":
+      return { label: "Rude behaviour", tone: "amber", icon: <MessageSquare size={17} aria-hidden="true" /> };
+    case "unsafe_vehicle":
+      return { label: "Unsafe vehicle", tone: "red", icon: <Wrench size={17} aria-hidden="true" /> };
+    case "missed_stop":
+      return { label: "Missed my stop", tone: "blue", icon: <MapPin size={17} aria-hidden="true" /> };
+    case "other":
+    default:
+      return { label: "Other concern", tone: "neutral", icon: <Flag size={17} aria-hidden="true" /> };
+  }
+}
+
+export const REPORT_CATEGORIES: ReportCategory[] = [
+  "reckless_driving",
+  "rude_behaviour",
+  "unsafe_vehicle",
+  "missed_stop",
+  "other",
+];
 
 /* ------------------------------------------------------------------ */
 /* Activity feed                                                       */

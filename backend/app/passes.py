@@ -16,6 +16,7 @@ from .core import (
     new_reference,
     utcnow,
 )
+from .catalog import operator_available
 from .db import get_db, write_tx
 from .schemas import PassCreateBody, QuoteBody
 from .sim import build_live_trip
@@ -59,6 +60,14 @@ def _validate_booking(
     """Validate a quote / purchase request; returns the resolved trip context."""
     trip = _get_trip(conn, trip_id)
     route = conn.execute("SELECT * FROM routes WHERE id = ?", (trip["route_id"],)).fetchone()
+
+    # v0.2: suspended operators / non-live regions are unavailable to passengers.
+    if route is None or not operator_available(conn, route["operator_id"]):
+        raise ApiError(
+            409,
+            "OPERATOR_UNAVAILABLE",
+            "This operator is temporarily unavailable on TransitHub.",
+        )
 
     if require_running and trip["status"] != "running":
         raise ApiError(
@@ -389,13 +398,6 @@ def get_pass(pass_id: str, request: Request, conn: sqlite3.Connection = Depends(
         raise ApiError(404, "PASS_NOT_FOUND", "We couldn't find that pass on this device.")
 
     now = utcnow()
-    trip_row = conn.execute(
-        "SELECT * FROM trips WHERE trip_id = ?", (pass_row["trip_id"],)
-    ).fetchone()
-    trip = None
-    if trip_row is not None and trip_row["status"] != "completed":
-        trip = build_live_trip(conn, trip_row, now)
-
     route_row = conn.execute(
         """
         SELECT r.*, o.name AS operator_name
@@ -403,6 +405,18 @@ def get_pass(pass_id: str, request: Request, conn: sqlite3.Connection = Depends(
         """,
         (pass_row["route_id"],),
     ).fetchone()
+    trip_row = conn.execute(
+        "SELECT * FROM trips WHERE trip_id = ?", (pass_row["trip_id"],)
+    ).fetchone()
+    trip = None
+    # v0.2: hide the live trip snapshot while the operator is suspended / region not live.
+    if (
+        trip_row is not None
+        and trip_row["status"] != "completed"
+        and operator_available(conn, route_row["operator_id"])
+    ):
+        trip = build_live_trip(conn, trip_row, now)
+
     stops = conn.execute(
         """
         SELECT rs.stop_id, s.name, s.area, rs.ord

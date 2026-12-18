@@ -12,6 +12,8 @@ import WalletPage from "./pages/passenger/WalletPage";
 import ProfilePage from "./pages/passenger/ProfilePage";
 import GuidePage from "./pages/passenger/GuidePage";
 import AlertsPage from "./pages/passenger/AlertsPage";
+import OperatorProfilePage from "./pages/passenger/OperatorProfilePage";
+import AdminApp from "./pages/admin/AdminApp";
 import DriverLayout from "./pages/driver/DriverLayout";
 import DriverHomePage from "./pages/driver/DriverHomePage";
 import DriverTripPage from "./pages/driver/DriverTripPage";
@@ -69,12 +71,14 @@ export default function App() {
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/guide" element={<GuidePage />} />
           <Route path="/alerts" element={<AlertsPage />} />
+          <Route path="/operators/:operatorId" element={<OperatorProfilePage />} />
         </Route>
         <Route path="/driver" element={<DriverLayout />}>
           <Route index element={<DriverHomePage />} />
           <Route path="trip/:tripId" element={<DriverTripPage />} />
         </Route>
         <Route path="/operator" element={<OperatorApp />} />
+        <Route path="/admin" element={<AdminApp />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </>

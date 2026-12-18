@@ -4,33 +4,37 @@ import { useSearchParams } from "react-router-dom";
 import { CheckCircle2, CircleAlert, Megaphone } from "lucide-react";
 import { ErrorState } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
+import { isAuthError } from "../../lib/auth";
 import { useDocumentTitle, useNow, usePolling } from "../../lib/hooks";
 import type { Operator, OperatorOverview, ServiceAlert } from "../../lib/types";
 import AlertsView from "./AlertsView";
 import AlertComposer from "./AlertComposer";
+import DriversView from "./DriversView";
 import FleetView from "./FleetView";
 import OpModal from "./OpModal";
 import OperatorSkeleton from "./OperatorSkeleton";
 import OperatorTopbar from "./OperatorTopbar";
 import { OperatorMobileBar, OperatorSidebar, PilotFooter } from "./OperatorSidebar";
 import OverviewView from "./OverviewView";
+import ReportsView from "./ReportsView";
 import RoutesView from "./RoutesView";
-import { FALLBACK_OPERATORS, VIEW_COPY, isOpView, type OpView } from "./operatorMeta";
+import { VIEW_COPY, isOpView, type OpView } from "./operatorMeta";
 
 export interface OperatorWorkspaceProps {
-  operatorId: string;
-  operators: Operator[];
-  onSwitchOperator: (operatorId: string) => void;
+  operator: Operator;
+  onSignOut: () => void;
+  /** Called on any 401/403 from operator endpoints — clears the token and returns to sign-in. */
+  onAuthLost: (caught?: unknown) => void;
 }
 
 type ToastTone = "success" | "error";
 
 /**
- * One operator's live dashboard. Remounted with key={operatorId} on switch so
- * polling state, optimistic alert hides, modal and toast all reset cleanly and
- * the first load shows a skeleton instead of the previous operator's numbers.
+ * The signed-in company's live dashboard. All data is scoped by the operator
+ * bearer token (no operator_id args, no switcher). Mounted with key={operator.id}
+ * after sign-in so polling, optimistic hides, modal and toast start clean.
  */
-export default function OperatorWorkspace({ operatorId, operators, onSwitchOperator }: OperatorWorkspaceProps) {
+export default function OperatorWorkspace({ operator, onSignOut, onAuthLost }: OperatorWorkspaceProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawView = searchParams.get("view");
   const view: OpView = isOpView(rawView) ? rawView : "overview";
@@ -51,7 +55,7 @@ export default function OperatorWorkspace({ operatorId, operators, onSwitchOpera
   );
 
   const { data, error, loading, lastUpdated, refresh } = usePolling<OperatorOverview>(
-    () => api.getOperatorOverview(operatorId),
+    () => api.getOperatorOverview(),
     3000
   );
   const now = useNow(1000);
@@ -76,20 +80,22 @@ export default function OperatorWorkspace({ operatorId, operators, onSwitchOpera
   const showToast = useCallback((message: string, tone: ToastTone = "success") => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     setToast({ message, tone });
-    toastTimer.current = window.setTimeout(() => setToast(null), 4800);
+    toastTimer.current = window.setTimeout(() => setToast(null), 5200);
   }, []);
 
-  const fallbackOperator =
-    operators.find((op) => op.id === operatorId) ??
-    FALLBACK_OPERATORS.find((op) => op.id === operatorId) ??
-    FALLBACK_OPERATORS[0];
-  const operator = data?.operator ?? fallbackOperator;
+  const activeOperator = data?.operator ?? operator;
+
+  /* Session expiry / suspension from the 3s poll → back to sign-in with a notice. */
+  const authFailed = Boolean(error && isAuthError(error as unknown as ApiError));
+  useEffect(() => {
+    if (error && isAuthError(error as unknown as ApiError)) onAuthLost(error);
+  }, [error, onAuthLost]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [view]);
 
-  const opName = operator.short_name;
+  const opName = activeOperator.short_name;
   useDocumentTitle(
     view === "overview" ? `Operator dashboard · ${opName}` : `${VIEW_COPY[view].title} · ${opName} operator`
   );
@@ -112,6 +118,10 @@ export default function OperatorWorkspace({ operatorId, operators, onSwitchOpera
         showToast("Alert resolved — passengers no longer see it.");
       } catch (caught) {
         setResolvedIds((previous) => previous.filter((id) => id !== alertId));
+        if (isAuthError(caught as ApiError)) {
+          onAuthLost(caught);
+          return;
+        }
         showToast(
           caught instanceof ApiError ? caught.message : "We couldn't resolve that alert. Please try again.",
           "error"
@@ -121,7 +131,7 @@ export default function OperatorWorkspace({ operatorId, operators, onSwitchOpera
         setResolvingId((current) => (current === alertId ? null : current));
       }
     },
-    [refresh, showToast]
+    [refresh, showToast, onAuthLost]
   );
 
   const handleRefresh = useCallback(async () => {
@@ -165,7 +175,7 @@ export default function OperatorWorkspace({ operatorId, operators, onSwitchOpera
 
   let content: ReactNode;
   if (!data) {
-    if (loading) {
+    if (loading || authFailed) {
       content = <OperatorSkeleton />;
     } else {
       content = (
@@ -176,7 +186,7 @@ export default function OperatorWorkspace({ operatorId, operators, onSwitchOpera
             onRetry={() => void handleRefresh()}
           />
           <p className="op-fatal__hint" id="op-fatal-title">
-            {operator.name} · if this keeps happening, check that the demo API is running on this machine.
+            {activeOperator.name} · if this keeps happening, check that the demo API is running on this machine.
           </p>
         </section>
       );
@@ -185,6 +195,26 @@ export default function OperatorWorkspace({ operatorId, operators, onSwitchOpera
     content = <FleetView data={data} />;
   } else if (view === "routes") {
     content = <RoutesView data={data} />;
+  } else if (view === "drivers") {
+    content = (
+      <DriversView
+        operator={activeOperator}
+        fleet={data.fleet}
+        notify={showToast}
+        onChanged={refresh}
+        onAuthLost={onAuthLost}
+      />
+    );
+  } else if (view === "reports") {
+    content = (
+      <ReportsView
+        operator={activeOperator}
+        routes={data.routes}
+        now={now}
+        notify={showToast}
+        onAuthLost={onAuthLost}
+      />
+    );
   } else if (view === "alerts") {
     content = (
       <AlertsView
@@ -194,6 +224,7 @@ export default function OperatorWorkspace({ operatorId, operators, onSwitchOpera
         resolvingId={resolvingId}
         onResolve={handleResolve}
         onPublished={handlePublished}
+        onAuthLost={onAuthLost}
       />
     );
   } else {
@@ -213,9 +244,9 @@ export default function OperatorWorkspace({ operatorId, operators, onSwitchOpera
   return (
     <div
       className="operator-viewport"
-      data-operator={operatorId}
+      data-operator={activeOperator.id}
       data-view={view}
-      style={{ "--op-accent": operator.color } as CSSProperties}
+      style={{ "--op-accent": activeOperator.color } as CSSProperties}
     >
       <a className="op-skip" href="#op-main">
         Skip to dashboard
@@ -223,27 +254,23 @@ export default function OperatorWorkspace({ operatorId, operators, onSwitchOpera
 
       <div className="op-shell">
         <OperatorSidebar
-          operators={operators}
-          operatorId={operatorId}
-          operator={operator}
+          operator={activeOperator}
           view={view}
           alertCount={alerts.length}
           onSelectView={setView}
-          onSelectOperator={onSwitchOperator}
+          onSignOut={onSignOut}
         />
         <OperatorMobileBar
-          operators={operators}
-          operatorId={operatorId}
-          operator={operator}
+          operator={activeOperator}
           view={view}
           alertCount={alerts.length}
           onSelectView={setView}
-          onSelectOperator={onSwitchOperator}
+          onSignOut={onSignOut}
         />
 
         <div className="op-main">
           <OperatorTopbar
-            operator={operator}
+            operator={activeOperator}
             view={view}
             now={now}
             lastUpdated={lastUpdated}
@@ -271,13 +298,13 @@ export default function OperatorWorkspace({ operatorId, operators, onSwitchOpera
         onClose={closeComposer}
       >
         <AlertComposer
-          operatorId={operatorId}
-          operatorName={operator.name}
+          operatorName={activeOperator.name}
           routes={data?.routes ?? []}
           variant="modal"
           onPublished={handleModalPublished}
           onCancel={closeComposer}
           onBusyChange={setComposerBusy}
+          onAuthLost={onAuthLost}
         />
       </OpModal>
 

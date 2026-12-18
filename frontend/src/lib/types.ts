@@ -1,6 +1,6 @@
 /**
- * TransitHub API types — mirrors docs/API.md (snake_case = wire format).
- * Keep in sync with the frozen contract; do not rename fields ad hoc.
+ * TransitHub API types — v0.2 (Limpopo launch, roles, admin, profiles, reports).
+ * Mirrors docs/API.md + docs/API-V0.2.md (snake_case = wire format).
  */
 
 export type RouteKind = "local" | "long_distance";
@@ -9,11 +9,20 @@ export type TripStatus = "scheduled" | "running" | "completed" | "suspended";
 export type PassStatus = "active" | "boarded" | "completed" | "cancelled" | "expired";
 export type AlertType = "breakdown" | "accident" | "delay" | "diversion" | "info";
 export type AlertSeverity = "info" | "warning" | "critical";
+export type RegionStatus = "live" | "coming_soon";
+export type ReportCategory = "reckless_driving" | "rude_behaviour" | "unsafe_vehicle" | "missed_stop" | "other";
+export type ReportStatus = "open" | "resolved";
+export type OperatorStatus = "active" | "suspended";
+export type AdStatus = "active" | "paused";
+export type DriverStatus = "active" | "inactive";
 
 export interface ApiErrorBody {
   error: { code: string; message: string };
 }
 
+/* ------------------------------------------------------------------ */
+/* Operators, drivers, regions                                         */
+/* ------------------------------------------------------------------ */
 export interface Operator {
   id: string;
   name: string;
@@ -23,8 +32,31 @@ export interface Operator {
   kind: "local" | "long_distance" | "mixed";
   description: string;
   operating_area: string;
+  province: string;
+  since: number;
+  rating: number;
+  status: OperatorStatus;
 }
 
+export interface DriverPublic {
+  id: string;
+  name: string;
+  experience_years: number;
+  rating: number;
+  bio: string;
+  languages: string[];
+}
+
+export interface Region {
+  id: string;
+  name: string;
+  status: RegionStatus;
+  sort_order: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Routes / stops / trips                                              */
+/* ------------------------------------------------------------------ */
 export interface RouteSummary {
   id: string;
   code: string;
@@ -72,12 +104,6 @@ export interface RouteDetail extends RouteSummary {
   alerts: ServiceAlert[];
 }
 
-export interface LiveStopRef {
-  stop_id: string;
-  name: string;
-  eta_minutes?: number;
-}
-
 export interface LiveTrip {
   trip_id: string;
   route_id: string;
@@ -91,6 +117,8 @@ export interface LiveTrip {
   bus_label: string;
   registration: string;
   driver_name: string;
+  driver: DriverPublic;
+  operator: Operator;
   status: TripStatus;
   lat: number;
   lng: number;
@@ -128,6 +156,17 @@ export interface LiveResponse {
   alerts: ServiceAlert[];
 }
 
+/** Public operator profile page payload. */
+export interface OperatorProfile {
+  operator: Operator;
+  stats: { routes: number; live_buses: number; drivers: number; passengers_today: number };
+  routes: RouteSummary[];
+  drivers: DriverPublic[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Wallet / passes                                                     */
+/* ------------------------------------------------------------------ */
 export interface Transaction {
   id: string;
   type: "welcome" | "topup" | "fare" | "refund";
@@ -223,6 +262,57 @@ export interface PassDetailResponse {
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* Ads / reports                                                       */
+/* ------------------------------------------------------------------ */
+export interface Ad {
+  id: string;
+  advertiser: string;
+  title: string;
+  body: string;
+  cta_label: string;
+  cta_url: string;
+  placement: "home_banner";
+  status: AdStatus;
+  starts_at: string | null;
+  ends_at: string | null;
+  click_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Report {
+  id: string;
+  reference: string;
+  category: ReportCategory;
+  message: string;
+  status: ReportStatus;
+  created_at: string;
+  resolved_at: string | null;
+  resolution_note: string | null;
+  operator_id: string;
+  operator_name: string;
+  driver_id: string | null;
+  driver_name: string | null;
+  trip_id: string | null;
+  bus_label: string | null;
+  route_id: string | null;
+  route_code: string | null;
+  route_name: string | null;
+}
+
+export interface CreateReportRequest {
+  category: ReportCategory;
+  message: string;
+  trip_id?: string | null;
+  driver_id?: string | null;
+  operator_id?: string | null;
+  pass_reference?: string | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Driver console                                                      */
+/* ------------------------------------------------------------------ */
 export interface DriverTrip extends LiveTrip {
   expected_boardings: number;
   expected_passengers: number;
@@ -257,6 +347,15 @@ export interface DriverManifest {
   alerts: ServiceAlert[];
 }
 
+export interface DriverIncidentRequest {
+  type: Exclude<AlertType, "info">;
+  title?: string;
+  message: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Operator dashboard                                                  */
+/* ------------------------------------------------------------------ */
 export interface OperatorKpis {
   active_buses: number;
   total_buses: number;
@@ -321,16 +420,141 @@ export interface OperatorOverview {
 }
 
 export interface OperatorAlertRequest {
-  operator_id: string;
-  route_id: string | null;
+  route_id?: string | null;
   type: AlertType;
   title: string;
   message: string;
   expires_in_minutes?: number;
 }
 
-export interface DriverIncidentRequest {
-  type: Exclude<AlertType, "info">;
+export interface OperatorTripRef {
+  trip_id: string;
+  bus_label: string;
+  route_id: string;
+  route_code: string;
+  route_name: string;
+}
+
+export interface DriverAdmin extends DriverPublic {
+  operator_id: string;
+  access_code: string;
+  status: DriverStatus;
+  trip: OperatorTripRef | null;
+  trips: OperatorTripRef[];
+  created_at: string;
+}
+
+export interface DriverCreateRequest {
+  name: string;
+  experience_years: number;
+  bio?: string;
+  languages?: string[];
+  trip_id?: string | null;
+}
+
+export interface DriverUpdateRequest {
+  name?: string;
+  experience_years?: number;
+  bio?: string;
+  languages?: string[];
+  status?: DriverStatus;
+}
+
+/* ------------------------------------------------------------------ */
+/* Admin / platform owner                                              */
+/* ------------------------------------------------------------------ */
+export interface AdminOperatorSummary extends Operator {
+  access_code: string;
+  routes_count: number;
+  buses_count: number;
+  drivers_count: number;
+  passengers_today: number;
+  passes_sold_today: number;
+  credits_redeemed_today: number;
+  open_reports: number;
+  active_alerts: number;
+  live: boolean;
+}
+
+export interface AdminKpis {
+  operators_total: number;
+  operators_active: number;
+  routes: number;
+  buses: number;
+  active_trips: number;
+  passengers_today: number;
+  passes_sold_today: number;
+  credits_redeemed_today: number;
+  open_reports: number;
+  active_alerts: number;
+  active_ads: number;
+  live_regions: number;
+}
+
+export interface AdminOverview {
+  generated_at: string;
+  kpis: AdminKpis;
+  operators: AdminOperatorSummary[];
+  regions: Region[];
+  ads: Ad[];
+  recent_reports: Report[];
+  active_alerts: ServiceAlert[];
+}
+
+export interface AdminOperatorCreateRequest {
+  name: string;
+  tagline: string;
+  kind: "local" | "long_distance";
+  province: string;
+  operating_area: string;
+  color?: string;
+  description: string;
+  since?: number;
+  rating?: number;
+  starter_network?: "polokwane-metro" | "limpopo-coaches" | null;
+}
+
+export interface AdCreateRequest {
+  advertiser: string;
+  title: string;
+  body: string;
+  cta_label: string;
+  cta_url: string;
+  starts_at?: string | null;
+  ends_at?: string | null;
+}
+
+export interface AdUpdateRequest {
+  advertiser?: string;
   title?: string;
-  message: string;
+  body?: string;
+  cta_label?: string;
+  cta_url?: string;
+  status?: AdStatus;
+  starts_at?: string | null;
+  ends_at?: string | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Auth responses                                                      */
+/* ------------------------------------------------------------------ */
+export interface AdminLoginResponse {
+  token: string;
+  role: "admin";
+  expires_at: string;
+}
+
+export interface OperatorLoginResponse {
+  token: string;
+  role: "operator";
+  operator: Operator;
+  expires_at: string;
+}
+
+export interface DriverLoginResponse {
+  token: string;
+  role: "driver";
+  driver: DriverPublic;
+  operator: Operator;
+  expires_at: string;
 }

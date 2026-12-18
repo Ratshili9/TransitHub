@@ -9,7 +9,7 @@ def test_missing_frontend_build_returns_json_404(client, tmp_path, monkeypatch):
     resp = client.get("/")
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "NOT_FOUND"
-    resp = client.get("/routes/jm1")
+    resp = client.get("/routes/lp1")
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "NOT_FOUND"
     # API still works and unknown API paths stay JSON 404s.
@@ -34,7 +34,8 @@ def test_spa_is_served_with_fallback_when_dist_exists(client, tmp_path, monkeypa
     assert "text/html" in root.headers.get("content-type", "")
 
     # Client-side routes fall back to index.html.
-    for path in ("/routes", "/routes/jm1", "/book/jm1", "/pass/pass-123", "/driver", "/driver/trip/t-jm1-01", "/operator", "/wallet"):
+    for path in ("/routes", "/routes/lp1", "/book/lp1", "/pass/pass-123", "/driver", "/driver/trip/t-lp1-01",
+                 "/operator", "/admin", "/operators/polokwane-metro", "/wallet"):
         resp = client.get(path)
         assert resp.status_code == 200, path
         assert "TransitHub" in resp.text, path
@@ -52,7 +53,7 @@ def test_spa_is_served_with_fallback_when_dist_exists(client, tmp_path, monkeypa
     health = client.get("/api/health")
     assert health.status_code == 200 and health.json()["status"] == "ok"
     live = client.get("/api/live")
-    assert live.status_code == 200 and len(live.json()["trips"]) == 7
+    assert live.status_code == 200 and len(live.json()["trips"]) == 8
     unknown_api = client.get("/api/not-a-real-endpoint")
     assert unknown_api.status_code == 404
     assert unknown_api.json()["error"]["code"] == "NOT_FOUND"

@@ -39,12 +39,34 @@ export function Logo({
 }) {
   const mark = (
     <span className="logo__mark" style={{ width: size, height: size }}>
+      {/* v0.2 "Sunrise Route" mark — matches scripts/make_icons.py + favicon.svg */}
       <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-        <rect width="64" height="64" rx="15" fill="#0E6B4F" />
-        <path d="M17 45 C29 46 23 27 33 27 S41 15 48 17" stroke="#F4F1E9" strokeWidth="5" fill="none" strokeLinecap="round" />
-        <circle cx="17" cy="45" r="4.2" fill="#0E6B4F" stroke="#F4F1E9" strokeWidth="3" />
-        <circle cx="33" cy="27" r="4.2" fill="#0E6B4F" stroke="#F4F1E9" strokeWidth="3" />
-        <circle cx="48" cy="17" r="5.6" fill="#F4B23F" stroke="#13231D" strokeWidth="2.6" />
+        <defs>
+          <linearGradient id="thLogoGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#107052" />
+            <stop offset="1" stopColor="#084533" />
+          </linearGradient>
+        </defs>
+        <rect width="64" height="64" rx="15" fill="url(#thLogoGrad)" />
+        <circle cx="43.5" cy="20.5" r="13" fill="#F4B23F" opacity="0.22" />
+        <circle cx="43.5" cy="20.5" r="8.6" fill="#F4B23F" />
+        <path
+          d="M13.5 55.5 C 27 51, 20 39, 31.5 33.5 S 43.5 29.5, 47 27"
+          stroke="#F8F5EC"
+          strokeWidth="10"
+          fill="none"
+          strokeLinecap="round"
+        />
+        <path
+          d="M13.5 55.5 C 27 51, 20 39, 31.5 33.5 S 43.5 29.5, 47 27"
+          stroke="#C5801C"
+          strokeWidth="1.8"
+          strokeDasharray="2.6 3"
+          fill="none"
+          strokeLinecap="round"
+        />
+        <circle cx="13.5" cy="55.5" r="3.1" fill="#084533" />
+        <circle cx="13.5" cy="55.5" r="1.9" fill="#F4B23F" />
       </svg>
     </span>
   );

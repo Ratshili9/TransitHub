@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
@@ -10,6 +10,7 @@ import {
   CircleCheck,
   CircleX,
   Clock,
+  Flag,
   House,
   Info,
   MapPin,
@@ -21,7 +22,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
-import type { Pass, PassDetailResponse, PassStatus } from "../../lib/types";
+import type { LiveTrip, Pass, PassDetailResponse, PassStatus, Report } from "../../lib/types";
 import { useDocumentTitle, usePolling } from "../../lib/hooks";
 import { useWallet } from "../../lib/wallet";
 import {
@@ -48,6 +49,7 @@ import {
   Skeleton,
   Toast,
 } from "../../components/ui";
+import ReportSheet from "../../components/ReportSheet";
 import "./PassPage.css";
 
 /* ------------------------------------------------------------------ */
@@ -128,6 +130,21 @@ function voidStamp(status: PassStatus): string | null {
   if (status === "expired") return "EXPIRED";
   if (status === "completed") return "COMPLETED";
   return null;
+}
+
+/**
+ * Human context line for the shared ReportSheet, built only from pass/trip data.
+ * e.g. "Bus 101 · LP1 · Tebogo Mokoena". When the trip has finished (trip is
+ * null) we fall back to the route; when no driver is assigned (driver.id === ""
+ * or name "Unassigned") the driver is left out.
+ */
+function reportContext(pass: Pass, trip: LiveTrip | null): string {
+  if (!trip) return `${pass.route_code} · ${pass.route_name}`;
+  const head = [trip.bus_label?.trim(), pass.route_code].filter(Boolean).join(" · ");
+  const driver = trip.driver;
+  const driverName = driver?.name?.trim() ?? "";
+  const hasAssignedDriver = Boolean(driver?.id && driverName && driverName.toLowerCase() !== "unassigned");
+  return hasAssignedDriver ? `${head} · ${driverName}` : head;
 }
 
 function PassSkeleton() {
@@ -218,6 +235,8 @@ export default function PassPage() {
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const reportedRef = useRef<string | null>(null);
 
   /* Keep the header wallet pill and wallet page fresh when a pass is opened. */
   useEffect(() => {
@@ -241,6 +260,29 @@ export default function PassPage() {
     if (cancelling) return;
     setSheetOpen(false);
     setCancelError(null);
+  }
+
+  /* ---- Report a concern (shared ReportSheet, trip-derived) ---- */
+  function openReport() {
+    reportedRef.current = null;
+    setReportOpen(true);
+  }
+
+  function closeReport() {
+    setReportOpen(false);
+    const reference = reportedRef.current;
+    if (reference) {
+      reportedRef.current = null;
+      setToast(`Report ${reference} sent to the operator`);
+      setNotice({
+        kind: "success",
+        text: `Thanks — report ${reference} was sent to ${pass?.operator_name ?? "the operator"} and the TransitHub team.`,
+      });
+    }
+  }
+
+  function handleReported(report: Report) {
+    reportedRef.current = report.reference;
   }
 
   async function confirmCancel() {
@@ -606,6 +648,23 @@ export default function PassPage() {
         </div>
       )}
 
+      {/* ---------- Report a concern (opens the shared ReportSheet) ---------- */}
+      <section className="pass-report" aria-label="Report a concern about this trip">
+        <button type="button" className="pass-report__btn" onClick={openReport} aria-haspopup="dialog">
+          <span className="pass-report__icon" aria-hidden="true">
+            <Flag size={16} />
+          </span>
+          <span className="grow pass-report__text">
+            <span className="pass-report__title">Report a concern</span>
+            <span className="pass-report__desc">
+              Something not right on this trip? Reports go to {pass.operator_name} and the TransitHub team — your name
+              and number are never shared.
+            </span>
+          </span>
+          <ChevronRight size={17} aria-hidden="true" className="pass-report__chev" />
+        </button>
+      </section>
+
       {/* ---------- Footer actions ---------- */}
       <footer className="pass-foot">
         <div className="pass-foot__actions">
@@ -700,6 +759,15 @@ export default function PassPage() {
           )}
         </div>
       </Sheet>
+
+      {/* ---------- Report a concern sheet ---------- */}
+      <ReportSheet
+        open={reportOpen}
+        onClose={closeReport}
+        tripId={pass.trip_id}
+        contextLabel={reportContext(pass, trip)}
+        onReported={handleReported}
+      />
 
       <Toast message={toast} />
     </div>

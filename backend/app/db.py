@@ -1,7 +1,9 @@
 """SQLite access layer: schema, connections, startup seeding and write transactions.
 
 One short-lived connection per request (WAL mode). Writers use ``BEGIN IMMEDIATE``
-through :func:`write_tx` so wallet deductions and pass creation are atomic.
+through :func:`write_tx` so wallet deductions, pass creation and rate-limited
+report inserts are atomic. SQL is kept to common SQL (no SQLite-only upserts and
+no ``rowid`` ordering) so the Postgres migration can adapt it cleanly.
 """
 from __future__ import annotations
 
@@ -16,12 +18,19 @@ from fastapi import Request
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_DB_PATH = BACKEND_DIR / "data" / "transithub.db"
 # Bump when the schema or seed shape changes: an older DB file is rebuilt on startup.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS regions (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS operators (
@@ -33,7 +42,13 @@ CREATE TABLE IF NOT EXISTS operators (
     kind TEXT NOT NULL,
     description TEXT NOT NULL,
     operating_area TEXT NOT NULL,
-    on_time_percent INTEGER NOT NULL DEFAULT 90
+    province TEXT NOT NULL,
+    since INTEGER NOT NULL,
+    rating REAL NOT NULL DEFAULT 4.8,
+    status TEXT NOT NULL DEFAULT 'active',
+    access_code TEXT NOT NULL UNIQUE,
+    on_time_percent INTEGER NOT NULL DEFAULT 90,
+    sort_order INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS stops (
@@ -64,7 +79,8 @@ CREATE TABLE IF NOT EXISTS routes (
     booking_enabled INTEGER NOT NULL,
     booking_note TEXT,
     on_time_percent INTEGER NOT NULL DEFAULT 90,
-    path_json TEXT NOT NULL
+    path_json TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS route_stops (
@@ -76,21 +92,38 @@ CREATE TABLE IF NOT EXISTS route_stops (
     PRIMARY KEY (route_id, ord)
 );
 
+CREATE TABLE IF NOT EXISTS drivers (
+    id TEXT PRIMARY KEY,
+    operator_id TEXT NOT NULL REFERENCES operators(id),
+    name TEXT NOT NULL,
+    experience_years INTEGER NOT NULL DEFAULT 0,
+    rating REAL NOT NULL DEFAULT 4.8,
+    bio TEXT NOT NULL DEFAULT '',
+    languages_json TEXT NOT NULL DEFAULT '[]',
+    access_code TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_drivers_operator ON drivers(operator_id);
+
 CREATE TABLE IF NOT EXISTS trips (
     trip_id TEXT PRIMARY KEY,
     route_id TEXT NOT NULL REFERENCES routes(id),
     bus_id TEXT NOT NULL,
     bus_label TEXT NOT NULL,
     registration TEXT NOT NULL,
-    driver_name TEXT NOT NULL,
+    driver_id TEXT REFERENCES drivers(id),
     capacity INTEGER NOT NULL,
     status TEXT NOT NULL,
     started_at TEXT,
     frozen_progress REAL NOT NULL DEFAULT 0,
     crowding TEXT NOT NULL DEFAULT 'seats',
     run_id INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS idx_trips_driver ON trips(driver_id);
 
 CREATE TABLE IF NOT EXISTS wallets (
     id TEXT PRIMARY KEY,
@@ -177,11 +210,61 @@ CREATE TABLE IF NOT EXISTS pass_idempotency (
     created_at TEXT NOT NULL,
     PRIMARY KEY (wallet_id, key)
 );
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY,
+    role TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    operator_id TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_operator ON sessions(operator_id);
+
+CREATE TABLE IF NOT EXISTS ads (
+    id TEXT PRIMARY KEY,
+    advertiser TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    cta_label TEXT NOT NULL,
+    cta_url TEXT NOT NULL,
+    placement TEXT NOT NULL DEFAULT 'home_banner',
+    status TEXT NOT NULL DEFAULT 'active',
+    starts_at TEXT,
+    ends_at TEXT,
+    click_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reports (
+    id TEXT PRIMARY KEY,
+    reference TEXT NOT NULL UNIQUE,
+    category TEXT NOT NULL,
+    message TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL,
+    resolved_at TEXT,
+    resolution_note TEXT,
+    operator_id TEXT NOT NULL,
+    operator_name TEXT NOT NULL,
+    driver_id TEXT,
+    driver_name TEXT,
+    trip_id TEXT,
+    bus_label TEXT,
+    route_id TEXT,
+    route_code TEXT,
+    route_name TEXT,
+    reporter_device_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_reports_operator ON reports(operator_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_reports_device ON reports(reporter_device_id, created_at);
 """
 
 
 def get_db_path() -> str:
-    """Resolve the DB path at call time so ``TH_DB_PATH`` can be changed per run/test."""
+    """Resolve the SQLite DB path at call time so ``TH_DB_PATH`` can change per run/test."""
     return os.environ.get("TH_DB_PATH") or str(DEFAULT_DB_PATH)
 
 

@@ -1,65 +1,61 @@
-# TransitHub — CLAUDE.md
+# TransitHub — CLAUDE.md (v0.2 Limpopo Launch)
 
-> Entry point for Claude Code on TransitHub. **Read [docs/TEAM.md](docs/TEAM.md) before claiming work** — it is the canonical team charter (roles, write scopes, task board, Definition of Done, commits, run/verify).
-> **Older notes are superseded.** This repo previously held an unrelated YOLO/VLM bus-stop auditing project and `claude-flow`/Ruflo instructions. Those do not apply to TransitHub; ignore `claude-flow`, VLM/ONNX and the old transit-infrastructure notes for this app.
+> Entry point for Claude Code. **Read [docs/TEAM.md](docs/TEAM.md) first** — roles, write scopes, task board, Definition of Done, git/GitHub flow.
+> **Older notes are superseded.** This repo began in April 2024 as a C++/route-master prototype (removed in the 2026 rebuild) and a previous unrelated YOLO/VLM/`claude-flow` setup; ignore those. Current repo: [github.com/Ratshili9/TransitHub](https://github.com/Ratshili9/TransitHub) (public for review; proprietary/all rights reserved, no LICENSE).
 
 ## What we are building
 
-**TransitHub** is a South African bus-transit pilot app for a founder pitch to bus operators. v0.1 is an installable mobile-first PWA + FastAPI backend: passengers see live buses on a map and route timelines, buy a pass with demo credits (1 credit = R1) and a 4-digit PIN, and can pay for friends without the app; drivers get a manifest of who is boarding and where they are getting off; operators get a dashboard and publish service alerts. It is a **demo** — no login, no real payments, simulated buses, fictional operators (Jozi Metro local; Highveld Coaches long-distance). Long-distance seat bookings and real payments are Phase 2. Tagline: *Buses, made easy.*
+**TransitHub** is a South African bus-transit pilot. **v0.2 is the Limpopo launch**: live in Limpopo (Polokwane) with fictional **Polokwane Metro** (local) and **Limpopo Coaches** (intercity) — 3 local + 3 long-distance routes, 20 stops, 8 buses/drivers. Passengers stay login-free (device wallet + 4-digit PIN + demo credits), see live buses on a map, open **driver/operator profiles** from a bus tap, **Report a concern**, buy boarding passes for up to six people. Staff roles are enforced by the API: **drivers** (`/driver`, 6-digit code) see only assigned trips; **operators** (`/operator`, company code) manage only their own dashboard (Overview, Fleet, Routes, Drivers, Reports, Alerts); the **platform owner** (`/admin`, owner code) onboards/suspends operators (with demo starter-network cloning), rotates codes, manages **Sponsored** ads, toggles **Regions** (Limpopo live; others coming soon) and resolves reports. Backend: **FastAPI + SQLite** (121 tests). PostgreSQL/Supabase: reference schema + migration plan only — adapter **not wired** in v0.2. Start date preserved: *Started 27 April 2024 · Rebuilt for the Limpopo launch, 2026.*
 
 ## Your role: backend & data engineer + verification partner
 
-Per [docs/TEAM.md §1.2](docs/TEAM.md), Claude owns **`backend/**`**:
+Per [docs/TEAM.md](docs/TEAM.md): Claude owns **`backend/**`**:
 
-- FastAPI app, SQLite schema and deterministic seed data, asyncio simulator tick, static SPA serving when `frontend/dist` exists.
-- Wallet / PIN (PBKDF2 hash, never returned) / credits / passes / idempotent purchase and cancellation logic.
-- Driver and operator endpoints, alerts, walk-ups, crowding, incident → suspended-trip behaviour.
-- `backend/tests/` pytest suite; live smoke check on port 8000.
-- **Correctness and security review:** challenge contract ambiguities, verify the demo path end to end, flag open/unauthenticated endpoints and any wallet/PIN risks to the Lead.
-
-Do not edit frontend files, `docs/API.md`, `docs/DESIGN.md` or the docs owned by others. If the contract is wrong or incomplete, message the Lead — do not silently diverge. Gemini owns the frontend/UX pages; the Lead owns the scaffold and contracts.
+- FastAPI app, SQLite schema + Limpopo seed, simulator tick, sessions/auth (admin/operator/driver), wallet/PIN/passes, driver/operator/admin endpoints, reports, ads, regions, static SPA serving.
+- `backend/tests/` pytest suite (121 tests); live smoke checks.
+- Correctness/security review: scoping, session revocation, double-spend, anonymous reports, no leaked access codes/device ids.
+- Postgres migration (`db-migrate`) is a separate planned workstream — **not delivered in v0.2**; reference schema is `backend/supabase/schema.sql`.
+- Do not edit frontend, docs (except `backend/README.md`), or root files. Contract change → message the Lead; do not silently diverge.
 
 ## Read first
 
-1. [docs/TEAM.md](docs/TEAM.md) — roles, ownership, task board workflow, DoD, commit etiquette.
-2. [docs/PRODUCT.md](docs/PRODUCT.md) — product brief, MVP scope, wallet model and risks.
-3. [docs/API.md](docs/API.md) — **frozen** contract, status/error enums, seed data, backend acceptance list (§8).
-4. [docs/DESIGN.md](docs/DESIGN.md) — UX brief so your data matches what the UI needs; §6 ownership map.
-5. [README.md](README.md) — run commands and the demo walkthrough.
+1. [docs/TEAM.md](docs/TEAM.md) — roles, task board, DoD, git flow.
+2. [docs/PRODUCT.md](docs/PRODUCT.md) — product brief, scope, auth & report model, risks, open questions.
+3. [docs/API-V0.2.md](docs/API-V0.2.md) + [docs/DESIGN-V0.2.md](docs/DESIGN-V0.2.md) — **frozen v0.2 contracts** (extend `docs/API.md` / `docs/DESIGN.md`).
+4. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — hosting, env, Supabase plan, security checklist.
+5. [README.md](README.md) — demo codes, walkthrough, real vs simulated.
 
 ## How to pick up work
 
-- `team_task_list` → pick a ready, unowned backend task → `team_task_get` → `team_task_update` `claim` with the current `expected_revision`.
-- Stay inside the task's `write_scopes` (`backend/**` typically). Complete the task only after tests pass, then send the Lead a short report: files, command output/evidence, deviations, unverified items, follow-ups.
-- Blocked or need a contract change? Message the Lead early. If your CLI cannot reach the task board, ask the Lead to claim/assign on your behalf.
+- `team_task_list` → find a ready task in your area → `team_task_get` → `team_task_update` `claim` with the expected revision.
+- Stay inside `write_scopes`. Verify (`pytest`), complete the task, send the Lead a concise evidence report.
+- Blocked / scoping or security hole / contract gap → message the Lead early. Task board unavailable? Ask the Lead to claim/assign on your behalf.
 
 ## Non-negotiables
 
-- **No login, no real payments, no card data, no real personal data** — founder cuts for v0.1.
-- **Demo honesty:** simulated positions, demo credits, fictional operators, estimated occupancy; no claim of GPS, sensors or automatic passenger counting.
-- **Frozen contract:** implement exact shapes, enums, status/error codes and seed data; Lead arbitrates changes.
-- **No secrets or generated junk committed:** no `.env`, real credentials, DB files, `.venv/`, `__pycache__`, caches. No new dependency without Lead approval (fastapi, uvicorn, pydantic, pytest, httpx; stdlib otherwise).
-- **Open by design, not production:** driver/operator endpoints have no auth in this demo; flag as a pilot blocker and never expose the build publicly.
-- **Evidence before "done":** run `python -m pytest` and a live uvicorn smoke check after your last change.
+- **Passengers login-free; staff roles enforced by the API, not hidden buttons.** Driver → assigned trips only (`403 NOT_YOUR_TRIP`); operator → own company; admin → owner. Suspending an operator / deactivating a driver revokes sessions and blocks sign-in. Hiding an operator removes it from all public reads and pass purchase.
+- **No real payments, card data or real personal data.** Demo credits only; long-distance booking stays Phase 2. Reports are anonymous to operators/admins — never expose the reporter device id; no driver phone numbers/contacts.
+- **Secrets:** never commit or print a real admin code, `backend/data/admin-code.txt`, `.env`, tokens, DB credentials. `TH_ADMIN_CODE` env or generated local file; rotate all demo operator/driver codes before any real launch.
+- **Demo honesty:** fictional operators/drivers/routes/ratings/bios/ads/reports; simulated buses; seeded analytics. Never claim GPS/sensors/real reviews or a hosted production service. Limpopo is the in-app launch region; cloud hosting is pending founder credentials.
+- **No junk in commits:** no DB files, `.venv/`, `__pycache__`, `.pytest_cache`, `.tools/`, `.env`. No new dependency without Lead approval (fastapi, uvicorn, pydantic, pytest, httpx; stdlib otherwise; `psycopg` only when the Postgres adapter lands).
+- **Evidence before "done"**: run the tests/smoke you claim.
 
 ## Run and verify (Windows PowerShell)
 
 ```powershell
 cd backend
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements.txt
-.\.venv\Scripts\python -m pytest
-.\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-# system Python works too: python -m pytest ; python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+python -m venv .venv; .\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -m pytest -q          # 121 tests, ~70 s (SQLite; temp DB per test)
+.\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000   # API + built frontend
 ```
 
-- Health: `Invoke-RestMethod http://127.0.0.1:8000/api/health`. API base `/api`; timestamps ISO-8601 UTC. DB: `backend/data/transithub.db`; `TH_DB_PATH` overrides, `TH_RESET=1` recreates and reseeds.
-- Backend acceptance list: [docs/API.md §8](docs/API.md). Fresh-clone reset: delete the DB or set `TH_RESET=1`, then start uvicorn.
-- Verify the real loop, not only unit tests: wallet auto-create + 120 welcome credits → set PIN → quote/buy (2 passengers) → driver manifest shows group + destination → board → walk-ups/crowding → incident suspends trip + alert visible in `/api/live` → operator overview reflects the sale; long-distance booking rejected; cancel refunds.
-- Frontend (for reference, owned by Gemini/Lead): `cd frontend; npm run build`; full demo at `http://127.0.0.1:8000`; Vite dev at `http://127.0.0.1:5173` proxying `/api`.
+- Env: `TH_DB_PATH` (default `backend/data/transithub.db`), `TH_RESET=1` (wipe + reseed — demo only), `TH_ADMIN_CODE` (owner console; if unset, generated into `backend/data/admin-code.txt`), `TH_CORS_ORIGINS` (optional). `DATABASE_URL` is **not used** in v0.2.
+- Demo codes (fictional): operators `PM-7K4Q2X` / `LC-9T2M8V`; drivers `412806` (Tebogo Mokoena, Bus 101, LP1), `430917`, `508221`, `527640`, `614308`, `620451`, `738512`, `752903`; admin code never in the repo.
+- Static serving: `GET /`, `/routes/lp1`, `/driver`, `/operator`, `/admin`, `/operators/polokwane-metro` → SPA index; unknown `/api/*` → JSON 404.
+- Postgres/Supabase: reference `backend/supabase/schema.sql` + `backend/supabase/README.md`; **not wired**.
 
-## v0.1 boundaries
+## v0.2 boundaries
 
-- **In:** everything listed in [docs/API.md](docs/API.md) — wallet/PIN/credits, passes (1–6 passengers), cancel/refund, driver console endpoints (start/end/resume, board/alight, walk-ups, crowding, incidents), operator overview + alerts, simulated live feed, static SPA serving, 3 local + 2 long-distance routes, 2 fictional operators.
-- **Out:** logins, real payments/PSPs, long-distance booking/seat inventory (Phase 2), real AVL/GPS, native apps, operator billing, multi-city scale.
-- **Status:** v0.1 pilot demo — fictional data; not for public distribution or commercial use. Independent QA (17 Dec 2026): **GO WITH CAVEATS** — 98/98 checks, no open defects, 77 backend tests passed; QA-01 contrast fixed and independently re-tested (0/614 below AA) — [docs/QA-REPORT.md](docs/QA-REPORT.md). Product open questions: [docs/PRODUCT.md §11](docs/PRODUCT.md); team workflow: [docs/TEAM.md](docs/TEAM.md).
+- **In:** Limpopo network (LP1–LP3, LC1–LC3); wallet/PIN/credits; passes (1–6 pax), cancel/refund; auth sessions for admin/operator/driver; operator Drivers + Reports + Alerts + Fleet/Routes/Overview; driver console (manifest, board/alight, walk-ups, crowding, incidents, start/end/resume); Admin (overview, onboard + starter clone, suspend/activate/rotate, Ads, Regions, Reports); public profiles, ads, regions, reports; 121 tests; new icon; SQLite deploy + Docker/Render.
+- **Out:** real payments/PSPs; long-distance seat reservations; real GPS/AVL; native apps; extra languages; individual staff accounts/2FA/login rate limits; ad/operator billing; Postgres adapter + provisioned cloud (pending credentials); multi-admin audit log; replies to reporters.
+- **Status:** v0.2 Limpopo launch pilot demo — fictional data. v0.1 independent QA + v0.2 verification notes in [docs/QA-REPORT.md](docs/QA-REPORT.md). Open questions: [docs/PRODUCT.md](docs/PRODUCT.md) §12.

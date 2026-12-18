@@ -281,12 +281,14 @@ function Fact({
   label,
   value,
   hint,
+  action,
   wide = false,
 }: {
   icon: ReactNode;
   label: string;
   value: string;
   hint?: string;
+  action?: ReactNode;
   wide?: boolean;
 }) {
   return (
@@ -298,6 +300,7 @@ function Fact({
         <div className="route-fact__label">{label}</div>
         <div className="route-fact__value">{value}</div>
         {hint && <div className="route-fact__hint">{hint}</div>}
+        {action}
       </div>
     </div>
   );
@@ -334,6 +337,17 @@ function FactsGrid({ route }: { route: RouteDetail }) {
           label="Operator"
           value={route.operator_name || "—"}
           hint={isLong ? "Long-distance coach operator" : "Local city-bus operator"}
+          action={
+            route.operator_id ? (
+              <Link
+                to={`/operators/${encodeURIComponent(route.operator_id)}`}
+                className="route-fact__link"
+                aria-label={`View ${route.operator_name || "operator"} profile`}
+              >
+                View profile <ArrowRight size={12} aria-hidden="true" />
+              </Link>
+            ) : undefined
+          }
         />
         <Fact
           icon={<CalendarClock size={17} />}
@@ -659,7 +673,17 @@ function RouteDetailView({ routeId }: { routeId: string }) {
           <BackButton fallback="/routes" label="Go back" />
           <div className="route-hero__brand">
             <RouteBadge code={route.code} color={route.color} />
-            <span className="route-hero__op">{route.operator_name}</span>
+            {route.operator_id ? (
+              <Link
+                to={`/operators/${encodeURIComponent(route.operator_id)}`}
+                className="route-hero__op route-hero__op--link"
+                aria-label={`${route.operator_name} — view operator profile`}
+              >
+                {route.operator_name}
+              </Link>
+            ) : (
+              <span className="route-hero__op">{route.operator_name}</span>
+            )}
           </div>
           <Badge tone={isLong ? "violet" : "green"} icon={isLong ? <BusFront size={12} aria-hidden="true" /> : <Bus size={12} aria-hidden="true" />}>
             {isLong ? "Long-distance coach" : "Local bus"}
@@ -733,7 +757,8 @@ function RouteDetailView({ routeId }: { routeId: string }) {
       <HowToRide route={route} />
 
       <p className="route-foot">
-        Demo: bus positions and ETAs are simulated · Fares are demo credits (1 credit = R1) · Fictional operators
+        Limpopo pilot v0.2 · Demo: bus positions and ETAs are simulated · Fares are demo credits (1 credit = R1) · Fictional
+        operators
       </p>
 
       {/* ---------- Sticky CTA ---------- */}

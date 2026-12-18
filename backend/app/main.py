@@ -1,12 +1,14 @@
-"""TransitHub pilot demo API - FastAPI application entry point.
+"""TransitHub pilot demo API (v0.2) - FastAPI application entry point.
 
 Run from ``backend/``::
 
     python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 The DB lives at ``backend/data/transithub.db`` (override with ``TH_DB_PATH``,
-recreate with ``TH_RESET=1``). If ``frontend/dist`` exists it is served at ``/``
-with SPA fallback; otherwise only the API is served.
+recreate with ``TH_RESET=1``). Staff auth uses bearer sessions:
+admin code from ``TH_ADMIN_CODE`` (or generated into ``<db dir>/admin-code.txt``),
+operator company access codes and 6-digit driver codes. If ``frontend/dist``
+exists it is served at ``/`` with SPA fallback; otherwise only the API is served.
 """
 from __future__ import annotations
 
@@ -22,7 +24,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, driver, operator, passes, public, wallet
+from . import __version__, admin, auth, driver, operator, passes, public, wallet
+from .auth import bootstrap_admin_code
 from .core import ApiError, iso, utcnow
 from .db import get_db_path, init_db
 from .sim import simulation_ticker
@@ -32,12 +35,22 @@ from .sim import simulation_ticker
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
+def _cors_origins() -> list[str]:
+    raw = os.environ.get("TH_CORS_ORIGINS", "").strip()
+    if not raw:
+        return ["*"]
+    origins = [part.strip() for part in raw.split(",") if part.strip()]
+    return origins or ["*"]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db_path = get_db_path()
     reset = os.environ.get("TH_RESET", "").strip().lower() in ("1", "true", "yes")
     init_db(db_path, reset=reset)
     app.state.db_path = db_path
+    # Admin code: TH_ADMIN_CODE env, else generated 12-char code saved + printed to stderr.
+    app.state.admin_code = bootstrap_admin_code(db_path)
     task = asyncio.create_task(simulation_ticker(db_path), name="transithub-simulation")
     app.state.sim_task = task
     try:
@@ -50,14 +63,17 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="TransitHub API",
-    description="Pilot demo API for the TransitHub bus app. Fictional operators; simulated buses; demo credits only.",
+    description=(
+        "Pilot demo API for the TransitHub bus app (v0.2, Limpopo launch). "
+        "Fictional operators, drivers and ads; simulated buses; demo credits only."
+    ),
     version=__version__,
     lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins(),
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -66,10 +82,12 @@ app.add_middleware(
 
 # API routers (all under /api). Order matters: these are matched before the SPA fallback.
 app.include_router(public.router)
+app.include_router(auth.router)
 app.include_router(wallet.router)
 app.include_router(passes.router)
 app.include_router(driver.router)
 app.include_router(operator.router)
+app.include_router(admin.router)
 
 
 # --------------------------------------------------------------------------- #
@@ -101,6 +119,7 @@ _HTTP_CODES = {
     405: "METHOD_NOT_ALLOWED",
     409: "CONFLICT",
     422: "VALIDATION",
+    429: "TOO_MANY_REQUESTS",
 }
 
 

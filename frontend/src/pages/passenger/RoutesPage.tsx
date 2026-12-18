@@ -277,8 +277,8 @@ export default function RoutesPage() {
               activeOperator
                 ? `We couldn't find a ${kind === "long_distance" ? "long-distance" : kind === "local" ? "local " : ""}route for ${activeOperator.name}${
                     query ? ` matching “${search.trim()}”` : ""
-                  }. Try “Park Station”, “Soweto” or clear your filters.`
-                : "Try a stop name like “Park Station” or “Soweto”, or clear your filters to see every route."
+                  }. Try a different stop name, or clear your filters to see every route.`
+                : "Try a stop name like “Polokwane CBD”, “Seshego” or “Mankweng”, or clear your filters to see every route."
             }
             action={
               <Button variant="primary" icon={<RotateCcw size={15} />} onClick={resetFilters}>
@@ -387,7 +387,7 @@ export default function RoutesPage() {
       )}
 
       <p className="routes-foot">
-        Demo: bus times and crowding come from a simulated demo feed, not real GPS or official schedules.
+        Limpopo pilot v0.2 · Demo: bus times and crowding come from a simulated demo feed, not real GPS or official schedules.
       </p>
     </div>
   );

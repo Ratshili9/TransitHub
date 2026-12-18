@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Megaphone, Send } from "lucide-react";
 import { Badge, Button } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
+import { isAuthError } from "../../lib/auth";
 import { formatTime } from "../../lib/format";
 import type { AlertType, OperatorRoutePerf, ServiceAlert } from "../../lib/types";
 import { ALERT_TYPES, alertTypeMeta, severityMeta } from "./operatorMeta";
@@ -28,13 +29,14 @@ interface FieldErrors {
 }
 
 export interface AlertComposerProps {
-  operatorId: string;
   operatorName: string;
   routes: Pick<OperatorRoutePerf, "route_id" | "route_code" | "route_name" | "color" | "kind">[];
   variant: "inline" | "modal";
   onPublished: (alert: ServiceAlert) => Promise<void> | void;
   onCancel?: () => void;
   onBusyChange?: (busy: boolean) => void;
+  /** Called when the operator session has expired / been suspended (401/403). */
+  onAuthLost?: (caught?: unknown) => void;
   initialRouteId?: string | null;
 }
 
@@ -44,13 +46,13 @@ export interface AlertComposerProps {
  * contract (title 1–60, message 3–240, duration 15–240, route belongs to operator).
  */
 export default function AlertComposer({
-  operatorId,
   operatorName,
   routes,
   variant,
   onPublished,
   onCancel,
   onBusyChange,
+  onAuthLost,
   initialRouteId = null,
 }: AlertComposerProps) {
   const uid = useId();
@@ -132,7 +134,6 @@ export default function AlertComposer({
     onBusyChange?.(true);
     try {
       const response = await api.createOperatorAlert({
-        operator_id: operatorId,
         route_id: routeId || null,
         type,
         title: title.trim(),
@@ -157,6 +158,10 @@ export default function AlertComposer({
       await onPublished(response.alert);
       if (mountedRef.current) titleRef.current?.focus();
     } catch (error) {
+      if (isAuthError(error as ApiError)) {
+        onAuthLost?.(error);
+        return;
+      }
       if (mountedRef.current) {
         setApiError(
           error instanceof ApiError
@@ -308,7 +313,7 @@ export default function AlertComposer({
             type="text"
             value={title}
             maxLength={TITLE_MAX}
-            placeholder="e.g. Delays on the JM1 route"
+            placeholder="e.g. Delays on the LP1 route"
             onChange={(event) => {
               setTitle(event.target.value);
               if (errors.title) setErrors((prev) => ({ ...prev, title: undefined }));

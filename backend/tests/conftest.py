@@ -1,7 +1,9 @@
 """Pytest fixtures: every test gets a fresh, seeded temp SQLite database.
 
-FastAPI's TestClient only runs the app lifespan (seed + simulator ticker) when
-used as a context manager, so the fixtures enter ``with TestClient(app)``.
+FastAPI's TestClient only runs the app lifespan (seed + simulation ticker +
+admin-code bootstrap) when used as a context manager, so the fixtures enter
+``with TestClient(app)``. Tests set TH_ADMIN_CODE explicitly so no local
+admin-code.txt file is generated during the suite.
 """
 from __future__ import annotations
 
@@ -19,6 +21,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 
+TEST_ADMIN_CODE = "test-admin-code"
+
 
 @pytest.fixture()
 def db_path(tmp_path, monkeypatch):
@@ -26,6 +30,8 @@ def db_path(tmp_path, monkeypatch):
     path = str(tmp_path / "transithub-test.db")
     monkeypatch.setenv("TH_DB_PATH", path)
     monkeypatch.setenv("TH_RESET", "1")
+    monkeypatch.setenv("TH_ADMIN_CODE", TEST_ADMIN_CODE)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     return path
 
 
@@ -34,5 +40,4 @@ def client(db_path):
     """TestClient with lifespan active (fresh seeded DB + simulation ticker)."""
     with TestClient(app) as test_client:
         yield test_client
-    # Ensure env vars don't leak even if a test failed mid-way.
     assert os.environ.get("TH_DB_PATH") == db_path

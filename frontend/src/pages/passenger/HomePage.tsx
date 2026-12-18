@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   ArrowRight,
+  ArrowUpRight,
   Bell,
   Bus,
   BusFront,
@@ -10,6 +11,8 @@ import {
   ChevronRight,
   Coins,
   MapPin,
+  MapPinned,
+  Megaphone,
   Search,
   Sparkles,
   TrainFront,
@@ -31,7 +34,7 @@ import { api } from "../../lib/api";
 import { formatCredits, formatEta, formatRand } from "../../lib/format";
 import { useDocumentTitle, useLive, usePolling } from "../../lib/hooks";
 import { useWallet } from "../../lib/wallet";
-import type { LiveTrip, Operator, RouteSummary } from "../../lib/types";
+import type { Ad, LiveTrip, Operator, Region, RouteSummary } from "../../lib/types";
 import "./HomePage.css";
 
 interface OperatorCard {
@@ -40,6 +43,35 @@ interface OperatorCard {
   tagline?: string;
   color: string;
   area?: string;
+  kind?: Operator["kind"];
+}
+
+const AD_TONES = ["green", "amber", "violet"] as const;
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "S";
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+function adIsExternal(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
+
+function adIsSafe(url: string): boolean {
+  const u = url.trim();
+  return adIsExternal(u) || u.startsWith("/");
+}
+
+function adWithinSchedule(ad: Ad, now: number): boolean {
+  const start = ad.starts_at ? new Date(ad.starts_at).getTime() : null;
+  const end = ad.ends_at ? new Date(ad.ends_at).getTime() : null;
+  if (start !== null && Number.isFinite(start) && start > now) return false;
+  if (end !== null && Number.isFinite(end) && end < now) return false;
+  return true;
 }
 
 /** The next bus at the origin is the running trip closest to finishing its loop. */
@@ -95,6 +127,8 @@ export default function HomePage() {
   const { wallet } = useWallet();
   const routesPoll = usePolling<RouteSummary[]>(async () => (await api.getRoutes()).routes, 2000);
   const livePoll = useLive(2000);
+  const regionsPoll = usePolling<Region[]>(async () => (await api.getRegions()).regions ?? [], 20000);
+  const adsPoll = usePolling<Ad[]>(async () => (await api.getAds()).ads ?? [], 15000);
   const routes = routesPoll.data;
   const live = livePoll.live;
   const trips = live?.trips ?? [];
@@ -124,6 +158,7 @@ export default function HomePage() {
         tagline: o.tagline,
         color: o.color,
         area: o.operating_area,
+        kind: o.kind,
       }));
     }
     const seen = new Map<string, OperatorCard>();
@@ -133,6 +168,7 @@ export default function HomePage() {
           id: r.operator_id,
           name: r.operator_name,
           color: r.operator_color || r.color,
+          kind: r.kind,
         });
       }
     }
@@ -146,10 +182,65 @@ export default function HomePage() {
 
   const liveRoutes = useMemo(() => sortRoutes(routes ?? []), [routes]);
 
+  /* ---- Coverage ("Where we're live") ---- */
+  const regions = regionsPoll.data ?? [];
+  const liveRegions = regions.filter((r) => r.status === "live");
+  const upcomingRegions = regions.filter((r) => r.status !== "live");
+  const shownRegions = regions.slice(0, 4);
+  const moreRegions = regions.slice(4);
+  const liveNames = liveRegions.map((r) => r.name);
+  const nextNames = upcomingRegions.slice(0, 2).map((r) => r.name);
+
+  /* ---- Sponsored (demo ads) — hidden if none or if the fetch fails ---- */
+  const ads = useMemo<Ad[]>(() => {
+    const now = Date.now();
+    return (adsPoll.data ?? [])
+      .filter((a) => a.status === "active" && typeof a.cta_url === "string" && adIsSafe(a.cta_url))
+      .filter((a) => adWithinSchedule(a, now))
+      .slice(0, 3);
+  }, [adsPoll.data]);
+
+  const greetName =
+    wallet?.display_name && wallet.display_name.trim() && wallet.display_name.trim().toLowerCase() !== "guest rider"
+      ? wallet.display_name.trim()
+      : "rider";
+
   const retry = () => {
     void routesPoll.refresh();
     void livePoll.refresh();
   };
+
+  const trackAdClick = (ad: Ad) => {
+    void api.clickAd(ad.id).catch(() => {
+      /* click counting is best-effort and must never block the ad link */
+    });
+  };
+
+  const adInner = (ad: Ad, external: boolean): ReactNode => (
+    <>
+      <div className="home-ad__top">
+        <span className="home-ad__tag">
+          <Megaphone size={11} aria-hidden="true" /> Sponsored · Demo sponsor
+        </span>
+        <span className="home-ad__advertiser">{ad.advertiser}</span>
+      </div>
+      <div className="home-ad__body">
+        <span className="home-ad__mark" aria-hidden="true">
+          {initials(ad.advertiser)}
+        </span>
+        <div className="home-ad__copy">
+          <div className="home-ad__title">{ad.title}</div>
+          <p className="home-ad__text">{ad.body}</p>
+        </div>
+      </div>
+      <div className="home-ad__foot">
+        <span className="home-ad__cta">
+          {ad.cta_label} {external ? <ArrowUpRight size={13} aria-hidden="true" /> : <ArrowRight size={13} aria-hidden="true" />}
+        </span>
+        {external && <span className="home-ad__newtab">Opens in a new tab</span>}
+      </div>
+    </>
+  );
 
   return (
     <div className="page home">
@@ -186,12 +277,12 @@ export default function HomePage() {
       {/* ---------- Greeting ---------- */}
       <section className="home-greet" aria-labelledby="home-greeting">
         <span className="home-loc">
-          <MapPin size={12} aria-hidden="true" /> Johannesburg
+          <MapPin size={12} aria-hidden="true" /> Polokwane, Limpopo
         </span>
         <h1 id="home-greeting" className="home-greet__hi">
-          Molo, rider <span aria-hidden="true">👋</span>
+          Molo, {greetName} <span aria-hidden="true">👋</span>
         </h1>
-        <p className="home-greet__sub">Buses, made easy. Here's what's moving right now.</p>
+        <p className="home-greet__sub">Buses, made easy. Here's what's moving around Polokwane right now.</p>
       </section>
 
       {/* ---------- Transport chooser ---------- */}
@@ -373,6 +464,114 @@ export default function HomePage() {
         )}
       </section>
 
+      {/* ---------- Sponsored (demo ads) ---------- */}
+      {ads.length > 0 && (
+        <section className="home-section home-ads" aria-labelledby="home-ads-title">
+          <div className="section-head">
+            <div className="home-live-head">
+              <h2 id="home-ads-title" className="section-title">
+                Sponsored
+              </h2>
+              <span className="home-ads__badge">
+                <Megaphone size={11} aria-hidden="true" /> Demo sponsor
+              </span>
+            </div>
+          </div>
+          <div className="home-ads__list">
+            {ads.map((ad, i) => {
+              const external = adIsExternal(ad.cta_url);
+              const tone = AD_TONES[i % AD_TONES.length];
+              const cls = `home-ad home-ad--${tone}`;
+              return external ? (
+                <a
+                  key={ad.id}
+                  href={ad.cta_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cls}
+                  onClick={() => trackAdClick(ad)}
+                >
+                  {adInner(ad, true)}
+                </a>
+              ) : (
+                <Link key={ad.id} to={ad.cta_url} className={cls} onClick={() => trackAdClick(ad)}>
+                  {adInner(ad, false)}
+                </Link>
+              );
+            })}
+          </div>
+          <p className="home-ads__fine">Sponsored messages from demo partners — they never change your routes or fares.</p>
+        </section>
+      )}
+
+      {/* ---------- Where we're live ---------- */}
+      {shownRegions.length > 0 && (
+        <section className="home-section home-coverage" aria-labelledby="home-coverage-title">
+          <div className="section-head">
+            <h2 id="home-coverage-title" className="section-title">
+              Where we're live
+            </h2>
+            <span className="home-coverage__count">
+              {liveRegions.length} of {regions.length} {regions.length === 1 ? "province" : "provinces"} live
+            </span>
+          </div>
+          <div className="home-coverage__card">
+            <div className="home-coverage__lead">
+              <span className="home-coverage__icon" aria-hidden="true">
+                <MapPinned size={17} />
+              </span>
+              <p>
+                {liveNames.length > 0 ? (
+                  <>
+                    TransitHub is live in <strong>{liveNames.join(", ")}</strong> first
+                    {nextNames.length > 0 ? (
+                      <>
+                        {" "}
+                        — <strong>{nextNames.join(", ")}</strong> and more are next.
+                      </>
+                    ) : (
+                      "."
+                    )}
+                  </>
+                ) : (
+                  <>
+                    TransitHub is rolling out across South Africa
+                    {nextNames.length > 0 ? (
+                      <>
+                        {" "}
+                        — <strong>{nextNames.join(", ")}</strong> are next.
+                      </>
+                    ) : (
+                      "."
+                    )}
+                  </>
+                )}
+              </p>
+            </div>
+            <ul className="home-regions" aria-label="Provinces and rollout status">
+              {shownRegions.map((r) => {
+                const isLive = r.status === "live";
+                return (
+                  <li key={r.id} className={`home-region ${isLive ? "is-live" : ""}`.trim()}>
+                    <span className="home-region__dot" aria-hidden="true">
+                      {isLive ? <LiveDot /> : <MapPin size={11} />}
+                    </span>
+                    <span className="home-region__name">{r.name}</span>
+                    <span className="home-region__status">{isLive ? "Live now" : "Coming soon"}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            {moreRegions.length > 0 && (
+              <p className="home-coverage__more" title={moreRegions.map((r) => r.name).join(", ")}>
+                + {moreRegions.length} more {moreRegions.length === 1 ? "province" : "provinces"} on the roadmap —{" "}
+                {moreRegions.map((r) => r.name).join(", ")}
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* ---------- Operators ---------- */}
       {opCards.length > 0 && (
         <section className="home-section" aria-labelledby="home-ops-title">
@@ -383,28 +582,37 @@ export default function HomePage() {
           </div>
           <div className="home-ops">
             {opCards.map((op) => (
-              <Link
-                key={op.id}
-                to={`/routes?operator=${encodeURIComponent(op.id)}`}
-                className="home-op"
-                style={{ "--op-color": op.color } as CSSProperties}
-                aria-label={`${op.name} routes${op.tagline ? ` — ${op.tagline}` : ""}`}
-              >
-                <span className="home-op__mark" aria-hidden="true">
-                  {op.id === "highveld-coaches" ? <BusFront size={20} /> : <Bus size={20} />}
-                </span>
-                <span className="home-op__body">
-                  <span className="home-op__name">{op.name}</span>
-                  {op.tagline && <span className="home-op__tag">{op.tagline}</span>}
+              <div key={op.id} className="home-op" style={{ "--op-color": op.color } as CSSProperties}>
+                <Link
+                  to={`/routes?operator=${encodeURIComponent(op.id)}`}
+                  className="home-op__main"
+                  aria-label={`${op.name} routes${op.tagline ? ` — ${op.tagline}` : ""}`}
+                >
+                  <span className="home-op__mark" aria-hidden="true">
+                    {op.kind === "long_distance" ? <BusFront size={20} /> : <Bus size={20} />}
+                  </span>
+                  <span className="home-op__body">
+                    <span className="home-op__name">{op.name}</span>
+                    {op.tagline && <span className="home-op__tag">{op.tagline}</span>}
+                  </span>
+                  <span className="home-op__chev" aria-hidden="true">
+                    <ChevronRight size={18} />
+                  </span>
+                </Link>
+                <div className="home-op__foot">
                   <span className="home-op__meta">
                     {routeCount(op.id)} {routeCount(op.id) === 1 ? "route" : "routes"}
                     {op.area ? ` · ${op.area}` : ""}
                   </span>
-                </span>
-                <span className="home-op__chev" aria-hidden="true">
-                  <ChevronRight size={18} />
-                </span>
-              </Link>
+                  <Link
+                    to={`/operators/${encodeURIComponent(op.id)}`}
+                    className="home-op__profile"
+                    aria-label={`View ${op.name} profile`}
+                  >
+                    View profile <ChevronRight size={13} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
             ))}
           </div>
         </section>
@@ -461,7 +669,7 @@ export default function HomePage() {
         </Link>
       </section>
 
-      <p className="home-foot">Pilot demo · Buses are simulated · Fictional operators · Demo credits only</p>
+      <p className="home-foot">Limpopo pilot v0.2 · Buses are simulated · Fictional operators · Demo credits only</p>
     </div>
   );
 }

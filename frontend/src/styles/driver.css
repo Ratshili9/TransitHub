@@ -2519,3 +2519,304 @@ body:has(.driver-root) .sheet .sheet__footer .btn {
     font-size: 2.25rem;
   }
 }
+
+/* ========================================================================== */
+/* v0.2 — driver sign-in, session topbar, auth check                          */
+/* ========================================================================== */
+.driver-topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
+}
+.driver-topbar__who {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+.driver-topbar__signout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  min-width: 40px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 750;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.driver-topbar__signout:hover {
+  background: var(--surface-3);
+}
+.driver-topbar__signout:disabled {
+  opacity: 0.5;
+}
+.driver-authcheck {
+  min-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--ink-2);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.driver-login {
+  padding: 22px 18px 40px;
+  display: flex;
+  justify-content: center;
+}
+.driver-login__card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 26px;
+  padding: 22px 20px 20px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.driver-login__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.driver-login__icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+}
+.driver-login__title {
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  line-height: 1.1;
+}
+.driver-login__lead {
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.driver-login__notice {
+  background: var(--amber-soft);
+  border: 1px solid rgba(244, 178, 63, 0.4);
+  color: var(--ink);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  padding: 9px 11px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+.driver-login__form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 4px;
+}
+.driver-login__label {
+  font-size: 0.76rem;
+  font-weight: 750;
+  color: var(--ink);
+}
+.driver-login__input {
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 1.7rem;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-align: center;
+}
+.driver-login__input::placeholder {
+  color: var(--ink-3);
+  letter-spacing: 0.28em;
+}
+.driver-login__input:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: var(--focus-ring);
+}
+.driver-login__input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.driver-login__help {
+  font-size: 0.72rem;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+.driver-login__error {
+  background: var(--danger-soft);
+  border: 1px solid rgba(255, 149, 139, 0.3);
+  color: var(--danger);
+  font-size: 0.79rem;
+  font-weight: 650;
+  line-height: 1.4;
+  padding: 9px 11px;
+  border-radius: 12px;
+}
+.driver-login__submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-size: 0.95rem;
+  font-weight: 800;
+  cursor: pointer;
+  margin-top: 4px;
+  -webkit-tap-highlight-color: transparent;
+}
+.driver-login__submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.driver-login__submit:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.driver-login__demo {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 8px 12px;
+  background: var(--surface-2);
+  font-size: 0.76rem;
+  color: var(--ink-2);
+  margin-top: 4px;
+}
+.driver-login__demo summary {
+  cursor: pointer;
+  font-weight: 750;
+  color: var(--ink);
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.driver-login__demo p {
+  margin-top: 6px;
+  line-height: 1.45;
+}
+.driver-login__demo ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.driver-login__demo li button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 9px;
+  color: var(--ink);
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 40px;
+  font-family: inherit;
+}
+.driver-login__demo li button:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+}
+.driver-login__democode {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--brand);
+  flex: none;
+}
+.driver-login__demo-foot {
+  color: var(--ink-3);
+  font-size: 0.68rem;
+}
+.driver-login__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.driver-login__links a {
+  color: var(--brand);
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+}
+.driver-login__fine {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.68rem;
+  color: var(--ink-3);
+  line-height: 1.45;
+  margin-top: 2px;
+}
+.driver-login__fine svg {
+  flex: none;
+  margin-top: 2px;
+}
+.driver-toplink--who {
+  cursor: default;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+@media (max-width: 560px) {
+  .driver-topbar__who {
+    display: none;
+  }
+}
+@media (max-width: 430px) {
+  .driver-topbar__link {
+    font-size: 0 !important;
+    gap: 0 !important;
+    width: 40px;
+    justify-content: center;
+  }
+  .driver-topbar__link svg {
+    width: 18px;
+    height: 18px;
+  }
+  .driver-topbar__signout span {
+    display: none;
+  }
+  .driver-topbar__signout {
+    width: 40px;
+    padding: 0;
+  }
+}

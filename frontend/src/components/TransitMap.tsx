@@ -43,12 +43,15 @@ export interface TransitMapProps {
   showLegend?: boolean;
 }
 
-// OpenStreetMap standard tiles: free, no API key, no watermark (CARTO's demo
-// tiles started requiring a key, so they are not used). Tile failure is non-fatal:
-// route lines, stop pins and bus pills still render on the plain map background.
+// v0.2 tiles: Esri World Street Map (free, no key, reliable from SA; {z}/{y}/{x} scheme).
+// OSM's public tile servers rate-limit/block busy demo IPs (tiny 103-byte responses), so
+// they are only a fallback. CARTO's demo tiles now require an API key and are not used.
+// Tile failure is non-fatal: route lines, stop pins and bus pills still render on the
+// plain map background. For production, plug in your own licensed tile provider/key.
+const TILE_ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
 const TILE_OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors';
+  'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noreferrer">Esri</a> &mdash; Esri, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors';
 
 const BUS_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/></svg>';
@@ -99,15 +102,22 @@ export default function TransitMap({
       minZoom: 5,
       maxZoom: 17,
     });
-    map.setView([-26.2041, 28.0473], 11);
+    // Limpopo first: start over Polokwane; fitBounds then frames the actual routes/stops.
+    map.setView([-23.9045, 29.4689], 11);
     if (interactive) {
       L.control.zoom({ position: "bottomright" }).addTo(map);
     }
 
-    const tiles = L.tileLayer(TILE_OSM, {
+    const tiles = L.tileLayer(TILE_ESRI, {
       maxZoom: 19,
       attribution: ATTRIBUTION,
       crossOrigin: true,
+    });
+    let fellBack = false;
+    tiles.on("tileerror", () => {
+      if (fellBack) return;
+      fellBack = true;
+      tiles.setUrl(TILE_OSM);
     });
     tiles.addTo(map);
 

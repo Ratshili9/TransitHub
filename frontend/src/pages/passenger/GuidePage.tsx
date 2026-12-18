@@ -15,6 +15,7 @@ import {
   Info,
   Lightbulb,
   MapPin,
+  MapPinned,
   MessageCircle,
   Phone,
   QrCode,
@@ -27,7 +28,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { BackButton, CrowdingPill } from "../../components/ui";
+import { BackButton, CrowdingPill, LiveDot } from "../../components/ui";
 import { useDocumentTitle } from "../../lib/hooks";
 import type { Crowding } from "../../lib/types";
 import "./GuidePage.css";
@@ -50,14 +51,14 @@ const STEPS: GuideStep[] = [
     title: "Find your route & stop",
     body: "Tap “Where are you going?” on Home and pick the route that starts near you and ends where you're headed. Open it to see every stop on the map and in the list — that's where you'll wait.",
     tipLabel: "What you need",
-    tip: "Your stop name and your destination. For example: Thokoza Park → Ellis Park on JM1.",
+    tip: "Your stop name and your destination. For example: Polokwane CBD → Mankweng Hospital on LP1.",
   },
   {
     icon: <Ticket size={18} />,
     title: "Check the fare & times",
     body: "Every route shows the fare in credits (1 credit = R1), when the next bus is due, and how often buses run. Check the operating hours too, so you're not waiting after the last bus.",
     tipLabel: "Good to know",
-    tip: "JM1 costs 15 credits (≈ R15), runs every 12 minutes, and operates 05:15–22:30.",
+    tip: "LP1 costs 15 credits (≈ R15), runs every 15 minutes, and operates 05:30–21:30.",
   },
   {
     icon: <HandCoins size={18} />,
@@ -69,9 +70,9 @@ const STEPS: GuideStep[] = [
   {
     icon: <Bus size={18} />,
     title: "Wait at the right stop & check the bus",
-    body: "Get to your stop a few minutes early. When a bus pulls up, check the destination sign on the front and the route code (like JM1). Not sure? Ask the driver — it's normal, and they'd rather you ask.",
+    body: "Get to your stop a few minutes early. When a bus pulls up, check the destination sign on the front and the route code (like LP1). Not sure? Ask the driver — it's normal, and they'd rather you ask.",
     tipLabel: "Say this",
-    tip: "“Does this bus go to Park Station?”",
+    tip: "“Does this bus go to Mankweng Hospital?”",
     quote: true,
   },
   {
@@ -86,7 +87,7 @@ const STEPS: GuideStep[] = [
     title: "Know your stop & get off",
     body: "Follow the route timeline in the app or watch the stop names. Ask the driver to stop for you — they'll let you know when you're there. Get off when the bus stops, and mind the gap.",
     tipLabel: "Say this",
-    tip: "“Please stop at Ellis Park.”",
+    tip: "“Please stop at Seshego Circle.”",
     quote: true,
   },
 ];
@@ -106,6 +107,10 @@ const CROWD_ROWS: { crowd: Crowding; occ?: number; text: string }[] = [
 ];
 
 const FAQ: { q: string; a: ReactNode }[] = [
+  {
+    q: "Where is TransitHub available?",
+    a: "TransitHub is live in Limpopo first — Polokwane and the routes around it. Gauteng, Western Cape, KwaZulu-Natal and the rest of South Africa are next. See “Where we're live” below for the rollout.",
+  },
   {
     q: "Do I need an account?",
     a: "No. TransitHub keeps a wallet on this device, protected by a 4-digit PIN. There's no login and no personal details to hand over.",
@@ -138,7 +143,7 @@ const FAQ: { q: string; a: ReactNode }[] = [
   },
   {
     q: "Is this real money — and are the buses real?",
-    a: "No. This is a pilot demo: credits are demo credits (1 credit = R1), no real money moves, bus positions are simulated and the operators are fictional. This guide shows how the real service would work.",
+    a: "No. This is a pilot demo in Limpopo: credits are demo credits (1 credit = R1), no real money moves, bus positions are simulated and the operators are fictional. This guide shows how the real service would work.",
   },
 ];
 
@@ -270,6 +275,9 @@ export default function GuidePage() {
         <a href="#safety" className="guide-jump">
           Help &amp; safety
         </a>
+        <a href="#where-we-live" className="guide-jump">
+          Where we're live
+        </a>
         <a href="#faq" className="guide-jump">
           FAQ
         </a>
@@ -382,13 +390,13 @@ export default function GuidePage() {
               ·
             </span>
             <span>
-              boarding at <strong>Orlando Stadium</strong>
+              boarding at <strong>Seshego Circle</strong>
             </span>
             <span className="guide-pay__sees-sep" aria-hidden="true">
               ·
             </span>
             <span>
-              getting off at <strong>Park Station</strong>
+              getting off at <strong>Mankweng Hospital</strong>
             </span>
           </div>
           <span className="guide-pay__sees-example">Example: you + 2 friends without the app</span>
@@ -575,7 +583,7 @@ export default function GuidePage() {
         <dl className="guide-words">
           <div className="guide-word">
             <dt>Route code</dt>
-            <dd>The short name on the front of the bus — like JM1 or HC1.</dd>
+            <dd>The short name on the front of the bus — like LP1 or LC1.</dd>
           </div>
           <div className="guide-word">
             <dt>Stop</dt>
@@ -587,9 +595,47 @@ export default function GuidePage() {
           </div>
           <div className="guide-word">
             <dt>Frequency</dt>
-            <dd>How often buses come. “Every 12 min” means a bus roughly every 12 minutes.</dd>
+            <dd>How often buses come. “Every 15 min” means a bus roughly every 15 minutes.</dd>
           </div>
         </dl>
+      </section>
+
+      {/* ---------- Where we're live ---------- */}
+      <section className="guide-section" id="where-we-live" aria-labelledby="guide-where-title">
+        <SectionHead
+          id="guide-where-title"
+          kicker="Rolling out"
+          title="Where we're live"
+          icon={<MapPinned size={18} />}
+          tone="amber"
+        />
+        <div className="guide-where">
+          <div className="guide-where__live">
+            <span className="guide-where__live-dot">
+              <LiveDot />
+            </span>
+            <div>
+              <strong>Limpopo — live now</strong>
+              <p>
+                Polokwane and the routes around it: Seshego, Mankweng, Bendor, Mall of the North, Chuniespoort, Lebowakgomo and
+                beyond.
+              </p>
+            </div>
+          </div>
+          <div className="guide-where__next">
+            <span className="guide-where__next-label">Coming soon</span>
+            <div className="guide-where__pills">
+              <span>Gauteng</span>
+              <span>Western Cape</span>
+              <span>KwaZulu-Natal</span>
+              <span>+ more provinces</span>
+            </div>
+          </div>
+        </div>
+        <p className="guide-note">
+          TransitHub is live in Limpopo first — Gauteng, Western Cape and the rest of South Africa are next. We'll update this
+          guide as each province goes live.
+        </p>
       </section>
 
       {/* ---------- FAQ ---------- */}
@@ -632,7 +678,7 @@ export default function GuidePage() {
         </div>
       </section>
 
-      <p className="guide-foot">TransitHub pilot demo · Simulated buses · Fictional operators · Demo credits only</p>
+      <p className="guide-foot">Limpopo pilot v0.2 · Simulated buses · Fictional operators · Demo credits only</p>
     </div>
   );
 }

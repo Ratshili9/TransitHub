@@ -1,0 +1,23 @@
+# Render Blueprint — TransitHub v0.2 (single service, SQLite on a persistent disk).
+# Deploy: push this repo, then Render Dashboard → New → Blueprint → select repo.
+# Set TH_ADMIN_CODE in the Render dashboard when prompted (never commit it).
+# The disk requires a paid instance type (Starter or higher); the app itself is
+# small (one uvicorn worker). For a free-tier pitch you can run without a disk on
+# an ephemeral host, but data will reset on redeploy — use a paid disk for the pilot.
+services:
+  - type: web
+    name: transithub
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: TH_DB_PATH
+        value: /data/transithub.db
+      - key: TH_ADMIN_CODE
+        sync: false
+      - key: TH_CORS_ORIGINS
+        value: "*"
+    disk:
+      name: transithub-data
+      mountPath: /data
+      sizeGB: 1

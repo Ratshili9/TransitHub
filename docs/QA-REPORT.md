@@ -1,4 +1,65 @@
-# TransitHub v0.1 — Independent QA Report
+﻿# TransitHub — QA Report
+
+> **This file has two parts.** **Part A** is the v0.2 Limpopo-launch verification (18 Dec 2026, run by the Lead after the v0.2 QA subagent failed repeatedly with transport errors). **Part B** is the original independent v0.1 audit (17 Dec 2026) — kept as history; its verdict, counts and defect list apply to **v0.1 only**.
+
+---
+
+# Part A — v0.2 Limpopo Launch: Verification Update (18 Dec 2026)
+
+| | |
+|---|---|
+| **Scope** | v0.2 build: Limpopo network + new icon, staff auth & scoping, public driver/operator profiles, rider reports, Admin console (operators/ads/regions/reports), operator Drivers/Reports, driver login, updated booking/pass/profile. |
+| **Verdict** | **GO WITH CAVEATS for the January Limpopo pilot on a single SQLite host.** Core passenger → driver → operator → owner loop, role scoping, onboarding/suspension, reports, ads and regions are verified at API level; all 17 screenshots and 14 routes render cleanly in the browser. **Not yet a hosted production service:** PostgreSQL adapter, hosted URL and Docker build are unverified/pending; UI click-throughs for some new Admin/Operator modal actions were not exhaustively exercised (see §A5). |
+| **Who verified** | **Lead** (author of the scaffold/contracts — not independent). The v0.2 `qa` subagent could not complete its audit because of repeated subagent-transport failures; its independent v0.1 work is Part B. Treat this section as *build verification*, not an independent audit; a short independent pass on the new Admin/Operator/driver flows is recommended before real riders. |
+| **Environment** | Windows 11 · Python 3.10.10 · Node 24.12.0 · Chrome 159 (headless, Playwright-core) · FastAPI 0.128.8 · SQLite (`backend/data/transithub.db`, schema v3) · v0.2.0 |
+| **Tests run** | `cd backend && python -m pytest -q` → **121 passed** (24.96 s on 18 Dec; fresh temp DB per test). `python scripts/qa-api-v02.py` → **78/78 PASS** against an isolated fresh server on `:8021` (temp DB, `TH_RESET=1`; script is committed at `scripts/qa-api-v02.py`; demo admin code `TH-OWNER-4821`). `node scripts/qa-smoke.mjs` → 14 routes render, no pageerrors/console errors. `node scripts/qa-shots.mjs` → 17 screenshots captured from a real fresh-wallet flow, 0 browser errors. |
+| **Artifacts** | `docs/screenshots/01…17` (recaptured 17–18 Dec 2026), `scripts/qa-api-v02.py`, `scripts/qa-shots.mjs`, `scripts/qa-smoke.mjs`; 121 backend tests. Raw JSON from the Lead run lived in the git-ignored `.tools/` folder. |
+
+## A1. What was verified (Lead, 17–18 Dec 2026)
+
+### API — 78/78 checks (isolated fresh DB; `scripts/qa-api-v02.py`)
+- **Seed/public (9):** health `0.2.0`; 9 regions (Limpopo live, 8 coming soon); 2 operators (Polokwane Metro, Limpopo Coaches); routes LP1–LP3 + LC1–LC3; 8 live trips + 3 alerts; every `LiveTrip` embeds `driver` (experience, rating, bio, languages) + `operator` (since, area, rating; no `access_code` leaked); operator profile (routes/drivers/stats); 2 seeded Sponsored ads.
+- **Auth (8):** wrong admin code → `401 INVALID_ADMIN_CODE`; admin login; PM/LC operator logins; driver login `412806` → Tebogo Mokoena (9 yrs); wrong driver code → `401`; operator endpoint without token → `401`; operator token on admin endpoint rejected.
+- **Scoping (4):** driver sees only `t-lp1-01`; other driver's trip → `403 NOT_YOUR_TRIP`; PM overview = 5 buses/3 routes; LC = 3 coaches/3 routes with its own alert.
+- **Passenger booking → manifest → board → report (16):** fresh wallet 120; PIN; quote 30 for 2 pax LP1; buy → 90 credits, active pass, 4-digit code; **manifest shows the pass at Flora Park, 2 passengers, get off Mankweng Hospital, matching code**; Board → onboard 38; cancel-after-boarding → 409; report created (`RPT-…`, anonymous), visible to own operator only, resolve with note works, other operator gets 404; cancel-before-boarding refunds (wallet 90 after 120−30−15+15); stop-order, wrong PIN, long-distance booking all rejected correctly.
+- **Operator drivers (7):** list 5 PM drivers with codes/trips; add driver + assign to `t-lp1-02`; rotate code; new driver signs in and sees only `t-lp1-02`; deactivate → trip unassigned, old token 401, login 403 `DRIVER_INACTIVE`.
+- **Admin (23):** overview KPIs incl. `active_alerts`; **Ads** create → public → click counter → pause hides → delete; **Regions** Gauteng live → coming soon; **Onboard operator** "Waterberg Bus Co" from Polokwane Metro starter → 3 cloned routes, 5 buses, 4 assigned drivers (one template trip had been unassigned by an earlier test step), live=true, cloned routes public, generated code logs in; **suspend** → hidden from `/operators` + `/routes`, login 403 `OPERATOR_SUSPENDED`, old token 401; **activate** → visible; **rotate code** → old dead/new works; suspend seeded LC → routes/trips hidden, old token revoked → reactivate restored.
+- **Driver incidents (5):** delay → warning alert, trip keeps running, alert visible in public `/live`; breakdown → critical alert + trip suspended/frozen; resume → running.
+
+### Browser — screenshots & smoke (17–18 Dec 2026)
+- `scripts/qa-shots.mjs` ran the real story on a fresh seed: fresh wallet → Home (Limpopo, Sponsored, new icon) → Live map → select bus (driver + operator cards + Report) → LP1 route detail → buy 2-pax pass (Flora Park → Mankweng Hospital, Bus 101, PIN 4821, 30 credits) → boarding pass (`TH-CKQV2J`, code 4658) → operator profile → filled Report a concern sheet → driver sign-in (`412806`) + console → operator sign-in (`PM-7K4Q2X`) + Overview/Drivers/Reports → owner sign-in + Overview/Operators/Ads/Regions → guide → wallet (90 credits). **0 pageerrors / 0 console errors**; all 17 files saved in `docs/screenshots/`.
+- Driver login flow checked in a separate Playwright run: `/driver` login → code `412806` → "Molo, Tebogo", 1 trip (Bus 101) → console `/driver/trip/t-lp1-01` (Tebogo Mokoena · 9 yrs driving), 0 errors.
+- `scripts/qa-smoke.mjs` on :8000: `/`, `/routes`, `/routes/lp1`, `/routes/lc1`, `/map`, `/operators/polokwane-metro`, `/guide`, `/alerts`, `/wallet`, `/profile`, `/book/lp1`, `/driver`, `/operator`, `/admin` all render with correct titles; no page/console errors (the 4 unauthenticated consoles correctly show their sign-in screens).
+
+### Defects found & fixed during v0.2
+1. **Map tiles (fixed):** OSM public tiles returned 103-byte rate-limit responses after the day's demo traffic; switched `TransitMap` primary to **Esri World Street Map** with OSM fallback, recaptured 02/03. (CARTO remains unusable without a key.) **Residual:** Esri is a demo-grade tile source; use a licensed tile provider for production.
+2. **`isAuthError` typing (fixed):** plain `Error` from polling vs `ApiError`; widened signature; driver login/guard now typechecks & works.
+3. **Admin overview KPI (fixed):** added `active_alerts` to `kpis` (type + test + contract note).
+4. **Test expectations corrected to contract-correct behaviour (not product bugs):** expected alightings includes boarded + active (11 on LC1); starter clone counts = template's trips (PM 5 buses; if a template trip's driver is unassigned, fewer cloned drivers); seed driver mapping Masingita/Masingita; driver-token vs operator-token negative test; ad window test needs ends>starts; loop position tolerance. Two Lead verification-script assumptions were corrected (refund arithmetic 90; clone drivers 4 after an earlier unassign) — final run 78/78.
+
+## A2. Not verified / gaps (be honest)
+
+- **Independent QA of the new v0.2 surfaces did not happen** (transport failure). Admin/Operator/Driver UI *modal interactions* — onboarding wizard submit, suspend/activate buttons, rotate-code dialogs, add-driver modal, resolve-report modal, ad composer, region toggles — were exercised through the API (78 checks) and visually confirmed in the captured views, but **not all were clicked end-to-end in the browser** by the Lead. A short manual click-through (or an independent QA pass) is recommended before the pitch.
+- **PostgreSQL/Supabase adapter is NOT implemented.** `DATABASE_URL` is ignored; `backend/supabase/schema.sql` + migration plan are reference only. The Postgres acceptance criterion in API-V0.2 §8 is deferred. No `test_postgres.py` exists.
+- **Cloud hosting is not provisioned.** No public URL. `Dockerfile` / `render.yaml` were written but **not built** (Docker daemon was not running and no host account exists).
+- **No formal accessibility audit** for v0.2's new forms/login/admin screens; contrast tokens from v0.1 retained (LP2 darkened, amber/red tokens fixed). `Escape`/focus behaviour of the Admin/Operator modals was not independently verified.
+- **Not tested:** real devices/browsers, screen-reader sessions, PWA install prompt, multi-tab concurrency, long soak, alert expiry over hours (seeded alerts expire; restart with `TH_RESET=1` refreshes), report-rate-limit UI message, wrong-code UI on driver/operator/admin login (backend 401/403 verified), 360px overflow on the new Admin/Operator/Driver screens (operator agent reported tsc + pre-backend responsive work; Lead verified 390/1440 screenshots only).
+- **Seed data is demo content** — fictional operators/drivers/routes/ratings/bios/ads/reports; must be replaced before real riders.
+- **Pilot-grade auth** — shared rotatable owner/operator/driver codes, no 2FA, no login rate limiting. Rotate all demo codes before any live use.
+
+## A3. Residual pilot blockers (unchanged, now including v0.2)
+
+Open staff/owner endpoints are gone (tokens now enforced), but: shared codes instead of individual accounts; no 2FA/login throttling; owner code via env (single admin, no audit log); no PIN/account recovery; demo credits only / no PSP; simulated buses; no real AVL/GPS; reports one-way (no rider acknowledgement); no formal a11y/POPIA review; **Postgres adapter + hosted deployment + backups not yet done**; map tiles are demo-grade; UI click-through gaps in A2.
+
+## A4. Recommendation
+
+**Proceed with the Limpopo pilot demo on a single SQLite host for January**, while completing before real riders: (1) rotate every demo code & set a strong `TH_ADMIN_CODE`; (2) deploy via Docker/Render on an HTTPS host with a persistent disk and test it; (3) run a 30-minute independent click-through of Admin/Operator/Driver modal flows; (4) start the Supabase/Postgres adapter sprint (schema + plan are ready) if multi-instance/live file storage is needed; (5) replace fictional operators/routes with real Limpopo pilot data.
+
+---
+
+---
+
+# Part B — TransitHub v0.1 Independent QA Report (historical, 17 Dec 2026)
 
 | | |
 |---|---|
@@ -259,3 +320,4 @@ cd backend; python -m pytest -q
 Note: the scripts print raw scripted assertions; the handful that encoded wrong assumptions are documented in §3 and were adjudicated with the probes named there. Restart the backend with a fresh temp DB between destructive reruns of `core.mjs`/`booking.mjs`/`driver2.mjs` (operator/alert state is session-mutated). `contrast.mjs` / `contrast-sheet.mjs` work best on a fresh `TH_RESET=1` DB (seed state) so measurements are comparable; the post-fix retest used that setup.
 
 *Report: `docs/QA-REPORT.md` (revised 19:50 SAST 2026-12-17) · QA task `task-7` · evidence screenshots: `.tools/qa/shots/` (30 files) · raw results: `.tools/qa/*-results.json`, `.tools/qa/contrast.json` (post-fix 419/0), `.tools/qa/contrast-retest.json`.*
+

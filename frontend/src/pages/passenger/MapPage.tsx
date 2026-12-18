@@ -2,13 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { CSSProperties } from "react";
 import {
+  ArrowRight,
   Bus,
   BusFront,
   ChevronRight,
+  Flag,
   Info,
   MapPin,
+  Star,
   Ticket,
   TriangleAlert,
+  UserRound,
   X,
 } from "lucide-react";
 import {
@@ -23,10 +27,11 @@ import {
 } from "../../components/ui";
 import TransitMap from "../../components/TransitMap";
 import type { MapRoute, MapStop } from "../../components/TransitMap";
+import ReportSheet from "../../components/ReportSheet";
 import { api } from "../../lib/api";
 import { crowdingInfo, formatEta } from "../../lib/format";
 import { useDocumentTitle, useLive, usePolling } from "../../lib/hooks";
-import type { LiveTrip, RouteDetail, RouteKind, RouteSummary } from "../../lib/types";
+import type { DriverPublic, LiveTrip, Operator, RouteDetail, RouteKind, RouteSummary } from "../../lib/types";
 import "./MapPage.css";
 
 type MapFilter = RouteKind;
@@ -41,6 +46,48 @@ const FILTER_OPTIONS = [
   { value: "local" as MapFilter, label: "Local", icon: <Bus size={14} aria-hidden="true" /> },
   { value: "long_distance" as MapFilter, label: "Long-distance", icon: <BusFront size={14} aria-hidden="true" /> },
 ];
+
+interface OperatorInfo {
+  id: string;
+  name: string;
+  tagline?: string;
+  color: string;
+  since?: number | null;
+  operating_area?: string;
+  rating?: number | null;
+}
+
+function initials(name: string): string {
+  const parts = String(name ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "?";
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+/** A driver is "unassigned" when the API sends no id or the placeholder name. */
+function normaliseDriver(driver: DriverPublic | null | undefined): DriverPublic | null {
+  if (!driver) return null;
+  const id = String(driver.id ?? "").trim();
+  const name = String(driver.name ?? "").trim();
+  if (!id || !name || name.toLowerCase() === "unassigned") return null;
+  return driver;
+}
+
+function ratingText(value: number | null | undefined): string | null {
+  return typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : null;
+}
+
+function driverYearsLabel(years: number | null | undefined): string | null {
+  if (typeof years !== "number" || !Number.isFinite(years)) return null;
+  const n = Math.max(0, Math.round(years));
+  if (n === 0) return "New driver";
+  return `Driving for ${n} ${n === 1 ? "year" : "years"}`;
+}
 
 /** Load every route with its path/stops so the map can draw all route lines. */
 async function loadMapData(): Promise<MapData> {
@@ -108,6 +155,8 @@ export default function MapPage() {
   const [routeNotice, setRouteNotice] = useState<string | null>(null);
   const appliedParamRef = useRef<string | null>(null);
   const panTimerRef = useRef<number | null>(null);
+  const [reportTrip, setReportTrip] = useState<LiveTrip | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const clearPanTimer = useCallback(() => {
     if (panTimerRef.current !== null) {
@@ -261,7 +310,7 @@ export default function MapPage() {
             color: r.color,
           });
         } else if (typeof eta === "number" && (existing.eta_minutes == null || eta < existing.eta_minutes)) {
-          // Shared stops (e.g. Park Station) show the soonest bus and that route's colour.
+          // Shared stops (e.g. Polokwane CBD) show the soonest bus and that route's colour.
           existing.eta_minutes = eta;
           existing.color = r.color;
         }
@@ -288,6 +337,44 @@ export default function MapPage() {
   const canBook = selectedRoute?.booking_enabled === true;
   const otherFilter: MapFilter = filter === "local" ? "long_distance" : "local";
   const otherHasTrips = (live?.trips ?? []).some((t) => t.route_kind === otherFilter);
+
+  /* ---- Selected bus: driver + operator cards + report context ---- */
+  const driver = normaliseDriver(selectedTrip?.driver ?? null);
+  const driverRating = driver ? ratingText(driver.rating) : null;
+  const driverYears = driver ? driverYearsLabel(driver.experience_years) : null;
+  const driverLanguages = driver && Array.isArray(driver.languages) ? driver.languages.filter(Boolean) : [];
+  const liveOperator = selectedTrip ? ((selectedTrip.operator as Operator | null | undefined) ?? null) : null;
+  const operatorInfo: OperatorInfo | null = selectedTrip
+    ? liveOperator
+      ? {
+          id: liveOperator.id,
+          name: liveOperator.name,
+          tagline: liveOperator.tagline,
+          color: liveOperator.color || selectedTrip.route_color || "var(--brand)",
+          since: liveOperator.since,
+          operating_area: liveOperator.operating_area,
+          rating: liveOperator.rating,
+        }
+      : selectedRoute
+      ? {
+          id: selectedRoute.operator_id,
+          name: selectedRoute.operator_name,
+          color: selectedRoute.operator_color || selectedRoute.color || "var(--brand)",
+        }
+      : null
+    : null;
+  const operatorRating = ratingText(operatorInfo?.rating);
+  const operatorMeta = [operatorInfo?.since ? `Since ${operatorInfo.since}` : null, operatorInfo?.operating_area || null]
+    .filter(Boolean)
+    .join(" · ");
+
+  const openReport = (trip: LiveTrip) => {
+    setReportTrip(trip);
+    setReportOpen(true);
+  };
+  const reportContext = reportTrip
+    ? [reportTrip.bus_label, reportTrip.route_code, normaliseDriver(reportTrip.driver)?.name].filter(Boolean).join(" · ")
+    : undefined;
 
   const warn = detailsPoll.error
     ? "Route details paused — showing the last update."
@@ -392,6 +479,7 @@ export default function MapPage() {
             <div className="map-sheet__grip" aria-hidden="true" />
 
             {selectedTrip ? (
+              <>
               <div className="map-bus" style={{ "--bus-color": selectedTrip.route_color } as CSSProperties}>
                 <div className="map-bus__head">
                   <RouteBadge code={selectedTrip.route_code} color={selectedTrip.route_color} />
@@ -464,14 +552,99 @@ export default function MapPage() {
                     </Link>
                   )}
                 </div>
+
+                <button
+                  type="button"
+                  className="map-bus__report"
+                  onClick={() => openReport(selectedTrip)}
+                  aria-haspopup="dialog"
+                  title="Reports go to the operator. Your name and number are never shared."
+                >
+                  <Flag size={14} aria-hidden="true" /> Report a concern
+                </button>
               </div>
+
+              {/* ---------- Driver card ---------- */}
+              {driver ? (
+                <section className="map-driver" aria-label={`Driver: ${driver.name}`}>
+                  <div className="map-driver__head">
+                    <span className="map-driver__avatar" aria-hidden="true">
+                      {initials(driver.name)}
+                    </span>
+                    <div className="map-driver__id">
+                      <div className="map-driver__eyebrow">Your driver</div>
+                      <div className="map-driver__name">{driver.name}</div>
+                      <div className="map-driver__meta">
+                        {driverYears && <span>{driverYears}</span>}
+                        {driverYears && driverLanguages.length > 0 && <span aria-hidden="true">·</span>}
+                        {driverLanguages.length > 0 && <span>{driverLanguages.join(" · ")}</span>}
+                      </div>
+                    </div>
+                    {driverRating !== null && (
+                      <span className="map-rating" title="Demo rating — seeded demo data, not real reviews">
+                        <Star size={12} fill="currentColor" aria-hidden="true" /> {driverRating}{" "}
+                        <small>Demo rating</small>
+                      </span>
+                    )}
+                  </div>
+                  {driver.bio && <p className="map-driver__bio">{driver.bio}</p>}
+                  <div className="map-driver__assign">
+                    <Bus size={12} aria-hidden="true" /> Assigned to {selectedTrip.bus_label}
+                  </div>
+                </section>
+              ) : (
+                <section className="map-driver map-driver--none" aria-label="Driver not assigned">
+                  <div className="map-driver__head">
+                    <span className="map-driver__avatar map-driver__avatar--none" aria-hidden="true">
+                      <UserRound size={18} />
+                    </span>
+                    <div className="map-driver__id">
+                      <div className="map-driver__eyebrow">Your driver</div>
+                      <div className="map-driver__name">Driver not assigned</div>
+                      <div className="map-driver__meta">
+                        <span>The operator hasn't assigned a driver to this bus yet.</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* ---------- Operator card ---------- */}
+              {operatorInfo && (
+                <section
+                  className="map-operator"
+                  style={{ "--op-color": operatorInfo.color } as CSSProperties}
+                  aria-label={`Operator: ${operatorInfo.name}`}
+                >
+                  <div className="map-operator__head">
+                    <span className="map-operator__mark" aria-hidden="true">
+                      {initials(operatorInfo.name)}
+                    </span>
+                    <div className="map-operator__id">
+                      <div className="map-operator__eyebrow">Operator</div>
+                      <div className="map-operator__name">{operatorInfo.name}</div>
+                      {operatorInfo.tagline && <div className="map-operator__tagline">{operatorInfo.tagline}</div>}
+                    </div>
+                    {operatorRating !== null && (
+                      <span className="map-rating map-rating--operator" title="Demo rating — seeded demo data, not real reviews">
+                        <Star size={12} fill="currentColor" aria-hidden="true" /> {operatorRating} <small>(demo)</small>
+                      </span>
+                    )}
+                  </div>
+                  {operatorMeta && <div className="map-operator__meta">{operatorMeta}</div>}
+                  <Link to={`/operators/${encodeURIComponent(operatorInfo.id)}`} className="map-operator__link">
+                    View operator profile <ArrowRight size={14} aria-hidden="true" />
+                  </Link>
+                </section>
+              )}
+              </>
             ) : (
               <div className="map-sheet__hint">
                 <span className="map-sheet__hint-icon" aria-hidden="true">
                   <MapPin size={14} />
                 </span>
                 <span>
-                  <strong>Tap a bus</strong> on the map or in the list to see its next stop and ETA.
+                  <strong>Tap a bus</strong> on the map or in the list to see its next stop, ETA, driver and operator.
                 </span>
               </div>
             )}
@@ -568,6 +741,14 @@ export default function MapPage() {
           </section>
         </>
       )}
+
+      {/* ---------- Report a concern (shared sheet; trip-derived) ---------- */}
+      <ReportSheet
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        tripId={reportTrip?.trip_id ?? null}
+        contextLabel={reportContext}
+      />
     </div>
   );
 }

@@ -10,15 +10,17 @@ import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Iterable
 
 UTC = timezone.utc
 SAST = timezone(timedelta(hours=2))
 
-# Unambiguous alphabet for pass references (no 0/O, 1/I/L).
+# Unambiguous alphabet for references / access codes (no 0/O, 1/I/L).
 REFERENCE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 DEVICE_HEADER = "X-Device-Id"
 PIN_RE = re.compile(r"^\d{4}$")
+HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+EMAIL_LIKE_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class ApiError(Exception):
@@ -43,6 +45,20 @@ def iso(dt: datetime) -> str:
 
 def parse_iso(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
+
+
+def parse_user_iso(value: Any, field: str) -> str:
+    """Validate a client-supplied ISO timestamp; naive values are treated as UTC."""
+    if not isinstance(value, str) or not value.strip():
+        raise ApiError(400, "VALIDATION", f"{field} must be an ISO-8601 date-time.")
+    raw = value.strip()
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        raise ApiError(400, "VALIDATION", f"{field} must be an ISO-8601 date-time.")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return iso(dt)
 
 
 def round_half_up(value: float) -> int:
@@ -71,9 +87,43 @@ def new_reference() -> str:
     return "TH-" + "".join(secrets.choice(REFERENCE_ALPHABET) for _ in range(6))
 
 
+def new_report_reference() -> str:
+    return "RPT-" + "".join(secrets.choice(REFERENCE_ALPHABET) for _ in range(6))
+
+
 def new_boarding_code() -> str:
     """Random 4-digit code (1000-9999); uniqueness is enforced by the caller."""
     return str(secrets.randbelow(9000) + 1000)
+
+
+def new_driver_code() -> str:
+    """Random 6-digit driver access code (100000-999999); uniqueness enforced by caller."""
+    return str(secrets.randbelow(900000) + 100000)
+
+
+def operator_code_prefix(name: str) -> str:
+    """Two-letter prefix for generated access codes ("Kalahari Coaches" -> "KC")."""
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", name or "") if w]
+    letters = [w[0].upper() for w in words if w[0].isalpha()]
+    if len(letters) >= 2:
+        return letters[0] + letters[1]
+    alpha = "".join(ch for ch in (name or "").upper() if ch.isalpha())
+    if len(alpha) >= 2:
+        return alpha[:2]
+    return "OP"
+
+
+def new_operator_access_code(name: str) -> str:
+    """Generated operator access code, e.g. ``KC-8F3Q2Z`` (6 unambiguous alnum)."""
+    suffix = "".join(secrets.choice(REFERENCE_ALPHABET) for _ in range(6))
+    return f"{operator_code_prefix(name)}-{suffix}"
+
+
+def slugify(name: str) -> str:
+    """Lowercase hyphenated slug from a name (ASCII letters/digits; fallback "operator")."""
+    slug = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+    slug = re.sub(r"-{2,}", "-", slug)
+    return slug[:48].strip("-") or "operator"
 
 
 def sast_day_bounds(now: datetime) -> tuple[str, str]:
@@ -121,3 +171,26 @@ def require_str(value: Any, field: str, min_len: int = 1, max_len: int = 500) ->
             f"{field} must be between {min_len} and {max_len} characters.",
         )
     return text
+
+
+def require_optional_str(value: Any, field: str, max_len: int = 500) -> str | None:
+    """Optional trimmed string: None/blank -> None, otherwise length-checked."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ApiError(400, "VALIDATION", f"{field} must be text.")
+    text = value.strip()
+    if not text:
+        return None
+    if len(text) > max_len:
+        raise ApiError(400, "VALIDATION", f"{field} must be at most {max_len} characters.")
+    return text
+
+
+def unique_from(pool: Iterable[str], generator, is_taken, attempts: int = 100) -> str:
+    """Try ``generator()`` until ``is_taken(candidate)`` is false (or pool exhausted)."""
+    for _ in range(attempts):
+        candidate = generator()
+        if not is_taken(candidate):
+            return candidate
+    raise RuntimeError("Could not generate a unique value")

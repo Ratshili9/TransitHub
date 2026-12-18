@@ -154,6 +154,10 @@ function payErrorTitle(code: string): string {
       return "This bus is no longer available";
     case "ROUTE_NOT_BOOKABLE":
       return "Bookings aren't open for this route";
+    case "OPERATOR_UNAVAILABLE":
+      return "This operator is temporarily unavailable";
+    case "ROUTE_NOT_FOUND":
+      return "This route isn't available right now";
     case "NETWORK":
       return "Couldn't reach TransitHub";
     case "STOP_ORDER":
@@ -566,7 +570,17 @@ function BookView({ routeId, boardParam, tripParam }: { routeId: string; boardPa
         void refreshWallet();
       } else {
         setPayError({ code: err.code, message: err.message || "We couldn't complete your payment. Please try again." });
-        if (["TRIP_NOT_BOOKABLE", "TRIP_NOT_FOUND", "ROUTE_NOT_BOOKABLE", "STOP_ORDER", "STOP_NOT_FOUND"].includes(err.code)) {
+        if (
+          [
+            "TRIP_NOT_BOOKABLE",
+            "TRIP_NOT_FOUND",
+            "ROUTE_NOT_BOOKABLE",
+            "ROUTE_NOT_FOUND",
+            "OPERATOR_UNAVAILABLE",
+            "STOP_ORDER",
+            "STOP_NOT_FOUND",
+          ].includes(err.code)
+        ) {
           void poll.refresh();
         }
       }

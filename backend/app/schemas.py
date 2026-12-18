@@ -1,8 +1,9 @@
-"""Pydantic request-body models.
+"""Pydantic request-body models (v0.2).
 
 Fields are intentionally permissive (``Any``) and validated by hand in the
 routers so every bad input returns the documented ``400 VALIDATION`` error
-shape instead of FastAPI's default 422 payload.
+shape instead of FastAPI's default 422 payload. Patch bodies use
+``model_fields_set`` to distinguish "omitted" from "explicitly null".
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ class Body(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
 
+# ---- v0.1 bodies ---------------------------------------------------------- #
 class PinBody(Body):
     pin: Any = None
     current_pin: Any = None
@@ -55,9 +57,89 @@ class IncidentBody(Body):
 
 
 class OperatorAlertBody(Body):
-    operator_id: Any = None
+    """v0.2: the operator is derived from the bearer token (``operator_id`` ignored)."""
+
     route_id: Any = None
     type: Any = None
     title: Any = None
     message: Any = None
     expires_in_minutes: Any = None
+
+
+# ---- v0.2 auth bodies ----------------------------------------------------- #
+class LoginBody(Body):
+    code: Any = None
+
+
+# ---- v0.2 operator bodies ------------------------------------------------- #
+class DriverCreateBody(Body):
+    name: Any = None
+    experience_years: Any = None
+    bio: Any = None
+    languages: Any = None
+    trip_id: Any = None
+
+
+class DriverPatchBody(Body):
+    name: Any = None
+    experience_years: Any = None
+    bio: Any = None
+    languages: Any = None
+    status: Any = None
+
+
+class AssignDriverBody(Body):
+    driver_id: Any = None
+
+
+class ResolveReportBody(Body):
+    note: Any = None
+
+
+# ---- v0.2 admin bodies ---------------------------------------------------- #
+class OperatorCreateBody(Body):
+    name: Any = None
+    tagline: Any = None
+    kind: Any = None
+    province: Any = None
+    operating_area: Any = None
+    color: Any = None
+    description: Any = None
+    since: Any = None
+    rating: Any = None
+    starter_network: Any = None
+
+
+class AdCreateBody(Body):
+    advertiser: Any = None
+    title: Any = None
+    body: Any = None
+    cta_label: Any = None
+    cta_url: Any = None
+    starts_at: Any = None
+    ends_at: Any = None
+
+
+class AdPatchBody(Body):
+    advertiser: Any = None
+    title: Any = None
+    body: Any = None
+    cta_label: Any = None
+    cta_url: Any = None
+    status: Any = None
+    starts_at: Any = None
+    ends_at: Any = None
+
+
+class RegionPatchBody(Body):
+    status: Any = None
+
+
+# ---- v0.2 public bodies --------------------------------------------------- #
+class ReportCreateBody(Body):
+    category: Any = None
+    message: Any = None
+    trip_id: Any = None
+    driver_id: Any = None
+    operator_id: Any = None
+    pass_reference: Any = None

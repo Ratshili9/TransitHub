@@ -1,7 +1,7 @@
-{
-  "name": "TransitHub — Buses, made easy",
+﻿{
+  "name": "TransitHub â€” Buses, made easy",
   "short_name": "TransitHub",
-  "description": "See live buses, learn the route, pay with credits and ride with confidence. South African bus pilot demo.",
+  "description": "Live buses in Limpopo — learn the route, pay with credits and ride with confidence. South African bus pilot.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -22,3 +22,4 @@
     { "name": "How to ride", "short_name": "How to ride", "url": "/guide", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }
+

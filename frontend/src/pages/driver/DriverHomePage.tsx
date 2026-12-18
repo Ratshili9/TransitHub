@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowUpRight, Bus, FlaskConical, Info, RefreshCw, RotateCcw } from "lucide-react";
+import { Bus, FlaskConical, Info, RefreshCw, RotateCcw } from "lucide-react";
 import { Button, EmptyState, ErrorState, Skeleton } from "../../components/ui";
 import { api, ApiError } from "../../lib/api";
+import { isAuthError } from "../../lib/auth";
 import { useDocumentTitle, usePolling } from "../../lib/hooks";
 import type { DriverTrip, TripStatus } from "../../lib/types";
 import TripCard from "./TripCard";
 import { ConfirmSheet, driverErrorText, LiveUpdated, PausedBanner } from "./driverUi";
+import { firstName, useDriverSession } from "./driverSession";
 
 type TripsResponse = { trips: DriverTrip[] };
 
@@ -51,6 +53,7 @@ function HomeSkeleton() {
 export default function DriverHomePage() {
   useDocumentTitle("Driver console");
   const navigate = useNavigate();
+  const { driver, operator, authLost } = useDriverSession();
   const poll = usePolling<TripsResponse>(() => api.getDriverTrips(), 2500);
   const { data, error, loading, lastUpdated, refresh } = poll;
 
@@ -67,6 +70,13 @@ export default function DriverHomePage() {
       aliveRef.current = false;
     };
   }, []);
+
+  // Session expired / revoked (e.g. operator suspended or driver deactivated) → back to sign-in.
+  useEffect(() => {
+    if (error && isAuthError(error)) {
+      authLost("Your session ended. Please sign in again.");
+    }
+  }, [error, authLost]);
 
   const trips = useMemo(() => data?.trips ?? [], [data]);
   const hasData = data !== null;
@@ -167,19 +177,16 @@ export default function DriverHomePage() {
             <span className="dh-kicker__dot" aria-hidden="true" />
             Today&apos;s shift · {todayLabel}
           </span>
-          <Link to="/operator" className="dh-toplink">
-            Operator dashboard
-            <ArrowUpRight size={13} aria-hidden="true" />
-          </Link>
+          <span className="dh-toplink dh-toplink--who">{operator.short_name || operator.name}</span>
         </div>
-        <h1 className="dh-title">Driver console</h1>
+        <h1 className="dh-title">Molo, {firstName(driver.name)}</h1>
         <p className="dh-lead">
-          Every bus on today&apos;s shift in one place — who&apos;s expected on board, how full each bus is, and
-          what needs your attention.
+          Here&apos;s your run for today — who&apos;s expected on board, how full your bus is, and anything that needs
+          your attention.
         </p>
         <p className="dh-demo">
           <FlaskConical size={13} aria-hidden="true" />
-          Demo simulation · no login in pilot
+          Demo simulation · {operator.name} · Simulated buses
         </p>
       </header>
 
@@ -241,8 +248,8 @@ export default function DriverHomePage() {
               <div className="driver-state-card">
                 <EmptyState
                   icon={<Bus size={24} aria-hidden="true" />}
-                  title="No trips on today's schedule"
-                  description="When an operator schedules a bus, it will appear here with its driver, route and expected passengers."
+                  title="No trips assigned to you yet"
+                  description="Ask your operator to assign you to a bus from their Drivers view — your trip will then appear here."
                   action={
                     <Button variant="secondary" icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void manualRefresh()}>
                       Refresh
@@ -287,7 +294,7 @@ export default function DriverHomePage() {
                 alighted. Crowding is staff-reported, not a sensor.
               </span>
             </p>
-            <p className="dh-pilot">TransitHub pilot demo v0.1 · Simulated buses · Fictional operators</p>
+            <p className="dh-pilot">TransitHub · Limpopo pilot v0.2 · Simulated buses · Fictional operators</p>
           </footer>
         </>
       )}

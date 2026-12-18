@@ -1,7 +1,8 @@
-"""Driver console endpoints (no auth - open by design for the pilot demo).
+"""Driver console endpoints (v0.2: bearer-token scoped to the driver's assigned trips).
 
-Covers trip list/manifest, run lifecycle (start/end/resume), boarding/alighting
-passengers, walk-up counting, crowding and incident reporting.
+Every endpoint requires a driver session and only allows trips where
+``trips.driver_id`` equals the token's driver - otherwise ``403 NOT_YOUR_TRIP``.
+Shapes and behaviour are otherwise unchanged from v0.1.
 """
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Response
 
+from .auth import require_driver
 from .core import ApiError, clamp, iso, is_int, new_id, require_str, round_half_up, utcnow
 from .db import get_db, write_tx
 from .schemas import CrowdingBody, IncidentBody, WalkupBody
@@ -51,11 +53,16 @@ SUSPENDING_INCIDENTS = ("breakdown", "accident", "diversion")
 # --------------------------------------------------------------------------- #
 # Shared helpers
 # --------------------------------------------------------------------------- #
-def _get_trip(conn, trip_id: str):
+def _require_trip(conn, trip_id: str, driver_id: str):
+    """Return the trip row only when it is assigned to this driver (else 403)."""
     row = conn.execute("SELECT * FROM trips WHERE trip_id = ?", (trip_id,)).fetchone()
-    if row is None:
-        raise ApiError(404, "TRIP_NOT_FOUND", "We couldn't find that bus trip.")
+    if row is None or row["driver_id"] != driver_id:
+        raise ApiError(403, "NOT_YOUR_TRIP", "This trip isn't assigned to you.")
     return row
+
+
+def _fresh_trip(conn, trip_id: str):
+    return conn.execute("SELECT * FROM trips WHERE trip_id = ?", (trip_id,)).fetchone()
 
 
 def _get_router(conn, route_id: str):
@@ -84,8 +91,10 @@ def _walkups(conn, trip_id: str) -> tuple[int, int]:
     return int(row["boardings"]), int(row["alightings"])
 
 
-def _driver_trip(conn, trip_row, now, geometry: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-    """LiveTrip plus the driver-console expected/boarded counts."""
+def driver_trip_payload(
+    conn, trip_row, now, geometry: Optional[dict[str, Any]] = None
+) -> dict[str, Any]:
+    """LiveTrip plus the driver-console expected/boarded counts (``DriverTrip``)."""
     trip = dict(trip_row)
     geo = geometry or load_geometry(conn, trip["route_id"])
     live = build_live_trip(conn, trip, now, geo)
@@ -202,23 +211,22 @@ def _manifest(conn, trip_row, now) -> dict[str, Any]:
     }
 
 
-def _fresh_trip(conn, trip_id: str):
-    return conn.execute("SELECT * FROM trips WHERE trip_id = ?", (trip_id,)).fetchone()
-
-
 # --------------------------------------------------------------------------- #
 # Trips + manifest
 # --------------------------------------------------------------------------- #
 @router.get("/trips")
-def list_driver_trips(conn: sqlite3.Connection = Depends(get_db)):
+def list_driver_trips(ctx: dict = Depends(require_driver), conn: sqlite3.Connection = Depends(get_db)):
+    driver_id = ctx["driver"]["id"]
     now = utcnow()
     rows = conn.execute(
         """
         SELECT t.* FROM trips t JOIN routes r ON r.id = t.route_id
+        WHERE t.driver_id = ?
         ORDER BY CASE t.status WHEN 'running' THEN 0 WHEN 'suspended' THEN 1
                                WHEN 'scheduled' THEN 2 ELSE 3 END,
-                 r.rowid, t.trip_id
-        """
+                 r.sort_order, t.sort_order, t.trip_id
+        """,
+        (driver_id,),
     ).fetchall()
     geometry_cache: dict[str, dict[str, Any]] = {}
     trips = []
@@ -227,13 +235,15 @@ def list_driver_trips(conn: sqlite3.Connection = Depends(get_db)):
         if geo is None:
             geo = load_geometry(conn, row["route_id"])
             geometry_cache[row["route_id"]] = geo
-        trips.append(_driver_trip(conn, row, now, geo))
+        trips.append(driver_trip_payload(conn, row, now, geo))
     return {"trips": trips}
 
 
 @router.get("/trips/{trip_id}/manifest")
-def get_manifest(trip_id: str, conn: sqlite3.Connection = Depends(get_db)):
-    trip = _get_trip(conn, trip_id)
+def get_manifest(
+    trip_id: str, ctx: dict = Depends(require_driver), conn: sqlite3.Connection = Depends(get_db)
+):
+    trip = _require_trip(conn, trip_id, ctx["driver"]["id"])
     return _manifest(conn, trip, utcnow())
 
 
@@ -241,14 +251,19 @@ def get_manifest(trip_id: str, conn: sqlite3.Connection = Depends(get_db)):
 # Run lifecycle
 # --------------------------------------------------------------------------- #
 @router.post("/trips/{trip_id}/start")
-def start_trip(trip_id: str, conn: sqlite3.Connection = Depends(get_db)):
-    trip = _get_trip(conn, trip_id)
+def start_trip(
+    trip_id: str, ctx: dict = Depends(require_driver), conn: sqlite3.Connection = Depends(get_db)
+):
+    driver_id = ctx["driver"]["id"]
+    trip = _require_trip(conn, trip_id, driver_id)
     if trip["status"] == "running":
         raise ApiError(409, "ALREADY_RUNNING", "This trip is already running.")
     now = utcnow()
     now_iso = iso(now)
     with write_tx(conn):
         current = _fresh_trip(conn, trip_id)
+        if current is None or current["driver_id"] != driver_id:
+            raise ApiError(403, "NOT_YOUR_TRIP", "This trip isn't assigned to you.")
         if current["status"] == "running":
             raise ApiError(409, "ALREADY_RUNNING", "This trip is already running.")
         new_run = int(current["run_id"]) + 1
@@ -270,18 +285,23 @@ def start_trip(trip_id: str, conn: sqlite3.Connection = Depends(get_db)):
             "ON CONFLICT(trip_id) DO UPDATE SET boardings = 0, alightings = 0",
             (trip_id,),
         )
-    return {"trip": _driver_trip(conn, _fresh_trip(conn, trip_id), now)}
+    return {"trip": driver_trip_payload(conn, _fresh_trip(conn, trip_id), now)}
 
 
 @router.post("/trips/{trip_id}/end")
-def end_trip(trip_id: str, conn: sqlite3.Connection = Depends(get_db)):
-    trip = _get_trip(conn, trip_id)
+def end_trip(
+    trip_id: str, ctx: dict = Depends(require_driver), conn: sqlite3.Connection = Depends(get_db)
+):
+    driver_id = ctx["driver"]["id"]
+    trip = _require_trip(conn, trip_id, driver_id)
     if trip["status"] not in ("running", "suspended"):
         raise ApiError(409, "TRIP_NOT_RUNNING", "This trip isn't running, so there's nothing to end.")
     now = utcnow()
     now_iso = iso(now)
     with write_tx(conn):
         current = _fresh_trip(conn, trip_id)
+        if current is None or current["driver_id"] != driver_id:
+            raise ApiError(403, "NOT_YOUR_TRIP", "This trip isn't assigned to you.")
         if current["status"] not in ("running", "suspended"):
             raise ApiError(409, "TRIP_NOT_RUNNING", "This trip isn't running, so there's nothing to end.")
         route = _get_router(conn, current["route_id"])
@@ -298,17 +318,22 @@ def end_trip(trip_id: str, conn: sqlite3.Connection = Depends(get_db)):
             (now_iso, trip_id),
         )
         conn.execute("UPDATE walkups SET boardings = 0, alightings = 0 WHERE trip_id = ?", (trip_id,))
-    return {"trip": _driver_trip(conn, _fresh_trip(conn, trip_id), now)}
+    return {"trip": driver_trip_payload(conn, _fresh_trip(conn, trip_id), now)}
 
 
 @router.post("/trips/{trip_id}/resume")
-def resume_trip(trip_id: str, conn: sqlite3.Connection = Depends(get_db)):
-    trip = _get_trip(conn, trip_id)
+def resume_trip(
+    trip_id: str, ctx: dict = Depends(require_driver), conn: sqlite3.Connection = Depends(get_db)
+):
+    driver_id = ctx["driver"]["id"]
+    trip = _require_trip(conn, trip_id, driver_id)
     if trip["status"] != "suspended":
         raise ApiError(409, "TRIP_NOT_SUSPENDED", "This trip isn't suspended, so there's nothing to resume.")
     now = utcnow()
     with write_tx(conn):
         current = _fresh_trip(conn, trip_id)
+        if current is None or current["driver_id"] != driver_id:
+            raise ApiError(403, "NOT_YOUR_TRIP", "This trip isn't assigned to you.")
         if current["status"] != "suspended":
             raise ApiError(409, "TRIP_NOT_SUSPENDED", "This trip isn't suspended, so there's nothing to resume.")
         route = _get_router(conn, current["route_id"])
@@ -326,8 +351,13 @@ def resume_trip(trip_id: str, conn: sqlite3.Connection = Depends(get_db)):
 # Boarding / alighting passes
 # --------------------------------------------------------------------------- #
 @router.post("/trips/{trip_id}/passes/{pass_id}/board")
-def board_pass(trip_id: str, pass_id: str, conn: sqlite3.Connection = Depends(get_db)):
-    _get_trip(conn, trip_id)
+def board_pass(
+    trip_id: str,
+    pass_id: str,
+    ctx: dict = Depends(require_driver),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    _require_trip(conn, trip_id, ctx["driver"]["id"])
     now = utcnow()
     now_iso = iso(now)
     with write_tx(conn):
@@ -357,8 +387,13 @@ def board_pass(trip_id: str, pass_id: str, conn: sqlite3.Connection = Depends(ge
 
 
 @router.post("/trips/{trip_id}/passes/{pass_id}/alight")
-def alight_pass(trip_id: str, pass_id: str, conn: sqlite3.Connection = Depends(get_db)):
-    _get_trip(conn, trip_id)
+def alight_pass(
+    trip_id: str,
+    pass_id: str,
+    ctx: dict = Depends(require_driver),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    _require_trip(conn, trip_id, ctx["driver"]["id"])
     now = utcnow()
     now_iso = iso(now)
     with write_tx(conn):
@@ -383,8 +418,14 @@ def alight_pass(trip_id: str, pass_id: str, conn: sqlite3.Connection = Depends(g
 # Walk-ups, crowding, incidents
 # --------------------------------------------------------------------------- #
 @router.post("/trips/{trip_id}/walkups")
-def add_walkups(trip_id: str, body: WalkupBody, conn: sqlite3.Connection = Depends(get_db)):
-    trip = _get_trip(conn, trip_id)
+def add_walkups(
+    trip_id: str,
+    body: WalkupBody,
+    ctx: dict = Depends(require_driver),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    driver_id = ctx["driver"]["id"]
+    trip = _require_trip(conn, trip_id, driver_id)
     walkup_type = body.type
     if walkup_type not in ("board", "alight"):
         raise ApiError(400, "VALIDATION", "type must be 'board' or 'alight'.")
@@ -397,6 +438,8 @@ def add_walkups(trip_id: str, body: WalkupBody, conn: sqlite3.Connection = Depen
     now_iso = iso(now)
     with write_tx(conn):
         current = _fresh_trip(conn, trip_id)
+        if current is None or current["driver_id"] != driver_id:
+            raise ApiError(403, "NOT_YOUR_TRIP", "This trip isn't assigned to you.")
         if current["status"] != "running":
             raise ApiError(409, "TRIP_NOT_RUNNING", "Walk-ups can only be counted while the trip is running.")
         boardings, alightings = _walkups(conn, trip_id)
@@ -432,8 +475,14 @@ def add_walkups(trip_id: str, body: WalkupBody, conn: sqlite3.Connection = Depen
 
 
 @router.post("/trips/{trip_id}/crowding")
-def set_crowding(trip_id: str, body: CrowdingBody, conn: sqlite3.Connection = Depends(get_db)):
-    trip = _get_trip(conn, trip_id)
+def set_crowding(
+    trip_id: str,
+    body: CrowdingBody,
+    ctx: dict = Depends(require_driver),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    driver_id = ctx["driver"]["id"]
+    trip = _require_trip(conn, trip_id, driver_id)
     crowding = body.crowding
     if crowding not in CROWDING_VALUES:
         raise ApiError(400, "VALIDATION", "crowding must be one of 'seats', 'standing' or 'full'.")
@@ -441,6 +490,8 @@ def set_crowding(trip_id: str, body: CrowdingBody, conn: sqlite3.Connection = De
         raise ApiError(409, "TRIP_NOT_RUNNING", "Crowding can only be updated while the trip is active.")
     with write_tx(conn):
         current = _fresh_trip(conn, trip_id)
+        if current is None or current["driver_id"] != driver_id:
+            raise ApiError(403, "NOT_YOUR_TRIP", "This trip isn't assigned to you.")
         if current["status"] not in ("running", "suspended"):
             raise ApiError(409, "TRIP_NOT_RUNNING", "Crowding can only be updated while the trip is active.")
         conn.execute("UPDATE trips SET crowding = ? WHERE trip_id = ?", (crowding, trip_id))
@@ -454,9 +505,11 @@ def report_incident(
     trip_id: str,
     body: IncidentBody,
     response: Response,
+    ctx: dict = Depends(require_driver),
     conn: sqlite3.Connection = Depends(get_db),
 ):
-    trip = _get_trip(conn, trip_id)
+    driver_id = ctx["driver"]["id"]
+    trip = _require_trip(conn, trip_id, driver_id)
     incident_type = body.type
     if incident_type not in INCIDENT_TYPES:
         raise ApiError(400, "VALIDATION", "type must be one of breakdown, accident, delay or diversion.")
@@ -481,6 +534,8 @@ def report_incident(
     severity = INCIDENT_SEVERITY[incident_type]
     with write_tx(conn):
         current = _fresh_trip(conn, trip_id)
+        if current is None or current["driver_id"] != driver_id:
+            raise ApiError(403, "NOT_YOUR_TRIP", "This trip isn't assigned to you.")
         if current["status"] not in ("running", "suspended"):
             raise ApiError(409, "TRIP_NOT_RUNNING", "Incidents can only be reported while the trip is active.")
         if incident_type in SUSPENDING_INCIDENTS and current["status"] == "running":

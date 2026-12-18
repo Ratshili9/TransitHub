@@ -284,7 +284,18 @@ export default function AlertsPage() {
                         </span>
                       </span>
                     )}
-                    {alert.operator_name && <span className="alerts-card__op">{alert.operator_name}</span>}
+                    {alert.operator_name &&
+                      (alert.operator_id ? (
+                        <Link
+                          to={`/operators/${encodeURIComponent(alert.operator_id)}`}
+                          className="alerts-card__op alerts-card__op--link"
+                          aria-label={`${alert.operator_name} — view operator profile`}
+                        >
+                          {alert.operator_name} <ChevronRight size={12} aria-hidden="true" />
+                        </Link>
+                      ) : (
+                        <span className="alerts-card__op">{alert.operator_name}</span>
+                      ))}
                   </div>
 
                   <div className="alerts-card__foot">
@@ -319,7 +330,8 @@ export default function AlertsPage() {
       )}
 
       <p className="alerts-foot">
-        Demo: sample alerts from fictional operators · Bus positions are simulated · Updates arrive live every 2 seconds
+        Limpopo pilot v0.2 · Demo: sample alerts from fictional operators · Bus positions are simulated · Updates arrive live
+        every 2 seconds
       </p>
     </div>
   );

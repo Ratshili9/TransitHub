@@ -432,6 +432,211 @@
 .map-bus .map-bus__btn.btn--ghost {
   flex: 0 1 auto;
 }
+.map-bus__report {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 0.76rem;
+  font-weight: 750;
+  line-height: 1.2;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.map-bus__report svg {
+  flex: none;
+  color: var(--danger);
+}
+.map-bus__report:hover {
+  background: var(--surface);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.map-bus__report:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------- Driver + operator cards in the selected-bus sheet ---------- */
+.map-rating {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--amber-soft);
+  color: var(--amber-strong);
+  font-size: 0.71rem;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.map-rating svg {
+  flex: none;
+  color: #d99a22;
+}
+.map-rating small {
+  font-size: 0.57rem;
+  font-weight: 700;
+  opacity: 0.82;
+}
+.map-driver,
+.map-operator {
+  margin-bottom: 9px;
+  padding: 10px 11px 9px 13px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.map-driver__head,
+.map-operator__head {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 9px;
+}
+.map-driver__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  border: 1px solid rgba(14, 107, 79, 0.2);
+  color: var(--brand);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+.map-driver__avatar--none {
+  background: var(--surface-3);
+  border-color: var(--line);
+  color: var(--ink-3);
+}
+.map-driver__id,
+.map-operator__id {
+  flex: 1;
+  min-width: 0;
+}
+.map-driver__eyebrow,
+.map-operator__eyebrow {
+  margin-bottom: 1px;
+  font-size: 0.55rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  line-height: 1.3;
+  color: var(--ink-3);
+}
+.map-driver__name,
+.map-operator__name {
+  font-size: 0.9rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.map-driver__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px 5px;
+  margin-top: 2px;
+  font-size: 0.68rem;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+.map-driver__bio {
+  margin-top: 7px;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.map-driver__assign {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 0.63rem;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--ink-3);
+}
+.map-driver__assign svg {
+  flex: none;
+}
+.map-operator__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--op-color, var(--brand)) 15%, #ffffff);
+  border: 1px solid color-mix(in srgb, var(--op-color, var(--brand)) 24%, #ffffff);
+  color: color-mix(in srgb, var(--op-color, var(--brand)) 82%, var(--ink));
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+.map-operator__tagline {
+  margin-top: 1px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.38;
+  color: var(--ink-2);
+}
+.map-operator__meta {
+  margin-top: 7px;
+  font-size: 0.68rem;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+.map-operator__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  margin-top: 2px;
+  padding: 0 2px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--brand);
+  -webkit-tap-highlight-color: transparent;
+}
+.map-operator__link svg {
+  transition: transform 0.16s var(--ease);
+}
+.map-operator__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.map-operator__link:hover svg {
+  transform: translateX(2px);
+}
+.map-operator__link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 
 /* ---------- Live bus list (always-present list equivalent) ---------- */
 .map-list-wrap {

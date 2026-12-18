@@ -1,67 +1,62 @@
-# TransitHub — GEMINI.md
+# TransitHub — GEMINI.md (v0.2 Limpopo Launch)
 
-> Entry point for Gemini CLI on TransitHub. **Read [docs/TEAM.md](docs/TEAM.md) before claiming work** — it is the canonical team charter (roles, write scopes, task board, Definition of Done, commits, run/verify).
-> **Older notes are superseded.** This repo previously held an unrelated YOLO/VLM bus-stop auditing project and `claude-flow`/Ruflo instructions. Those do not apply to TransitHub; ignore `claude-flow`, VLM/ONNX and the old transit-infrastructure notes for this app.
+> Entry point for Gemini CLI / Gemini-based agents. **Read [docs/TEAM.md](docs/TEAM.md) first** — roles, write scopes, task board, Definition of Done, git/GitHub flow.
+> **Older notes are superseded.** The 2024 C++/route-master prototype was removed in the 2026 rebuild; an earlier unrelated YOLO/VLM/`claude-flow` setup does not apply. Repo: [github.com/Ratshili9/TransitHub](https://github.com/Ratshili9/TransitHub) (public for review; proprietary/all rights reserved, no LICENSE).
 
 ## What we are building
 
-**TransitHub** is a South African bus-transit pilot app for a founder pitch to bus operators. v0.1 is an installable mobile-first PWA + FastAPI backend: passengers see live buses on a map and route timelines, buy a pass with demo credits (1 credit = R1) and a 4-digit PIN, and can pay for friends without the app; drivers get a manifest of who is boarding and where they are getting off; operators get a dashboard and publish service alerts. It is a **demo** — no login, no real payments, simulated buses, fictional operators (Jozi Metro local; Highveld Coaches long-distance). Long-distance seat bookings and real payments are Phase 2. Tagline: *Buses, made easy.*
+**TransitHub** is a South African bus-transit pilot. **v0.2 is the Limpopo launch**: live in Limpopo (Polokwane) with fictional **Polokwane Metro** (local) and **Limpopo Coaches** (intercity) — 3 local + 3 long-distance routes (LP1–LP3, LC1–LC3), 20 stops, 8 buses/drivers. Passengers stay login-free (device wallet + 4-digit PIN + demo credits): live map, routes/stops/fares/schedules, **driver + operator profiles** on bus tap, **Report a concern**, a first-timer guide, **Sponsored** home ads, **Where we're live** (Limpopo live; Gauteng, Western Cape, KZN + others coming soon), boarding passes for up to six people. Staff: **driver** `/driver` (6-digit code, assigned trips only); **operator** `/operator` (company code, scoped dashboard: Overview, Fleet, Routes, Drivers, Reports, Alerts); **platform owner** `/admin` (owner code: Overview, Operators onboard/suspend/activate/rotate + starter-network cloning, Ads, Regions, Reports). Backend: FastAPI + SQLite (121 tests); PostgreSQL/Supabase reference schema + plan only (adapter pending). New **“Sunrise Route”** icon. *Started 27 April 2024 · Rebuilt for the Limpopo launch, 2026.*
 
 ## Your role: frontend / UX engineer
 
-Per [docs/TEAM.md §1.2](docs/TEAM.md), Gemini owns the UI pages and their CSS, as scoped in [docs/DESIGN.md §6](docs/DESIGN.md):
+Per [docs/TEAM.md](docs/TEAM.md): Gemini owns the React UI (frontend/UX) — passenger pages, driver console, operator dashboard, and (via the `admin` agent) the platform-owner console.
 
-- **Passenger browse (`passenger-browse`, P1):** `src/pages/passenger/{HomePage,RoutesPage,RouteDetailPage,MapPage,GuidePage,AlertsPage}.tsx` + `.css`.
-- **Passenger wallet/booking (`passenger-wallet`, P2):** `src/pages/passenger/{BookPage,PassPage,WalletPage,ProfilePage}.tsx` + `.css`.
-- **Driver console (`driver`, DR):** `src/pages/driver/**`, `src/styles/driver.css`.
-- **Operator dashboard (`operator`, OP):** `src/pages/operator/**`, `src/styles/operator.css`.
-- **Accessibility and visual polish:** larger-text scaling, labels/focus, 48px touch targets, list equivalents for maps, plain English, honest demo labels; verify every page in a real browser against the running backend.
-
-**Do not edit the Lead-owned scaffold:** `package.json`, configs, `index.html`, `public/**`, `src/main.tsx`, `src/App.tsx`, `src/lib/**`, `src/components/**`, `src/styles/{tokens,base,ui,map,shell}.css`, `scripts/**`. Do not edit backend, `docs/API.md` or `docs/DESIGN.md`. If a shared component, prop, type or API helper is missing or wrong, message the Lead and keep working around it.
+- Shared scaffold is **Lead-owned**: `frontend/src/lib/**`, `components/**`, styles `tokens/base/ui/map/shell.css`, `App.tsx`, `main.tsx`, configs, `public/**`, `scripts/**`. Page owners must not edit them; message the Lead with a missing prop/bug.
+- Use `api.*` from `lib/api.ts` (token-aware), `auth` from `lib/auth.ts`, types from `lib/types.ts`, shared UI (`components/ui.tsx`), `TransitMap`, `ReportSheet`. Don't hand-roll fetch or add dependencies.
+- Own only your assigned files; report blockers early. A shared component change is a Lead request, not a local fork.
 
 ## Read first
 
-1. [docs/TEAM.md](docs/TEAM.md) — roles, ownership, task board, DoD, commit etiquette.
-2. [docs/PRODUCT.md](docs/PRODUCT.md) — product brief, personas, v0.1 scope, accessibility, honesty rules.
-3. [docs/DESIGN.md](docs/DESIGN.md) — **frozen** UX brief: tokens, shells, shared components, page specs, ownership map.
-4. [docs/API.md](docs/API.md) — **frozen** API contract and seed data (the types in `src/lib/types.ts` mirror it).
-5. [README.md](README.md) — run commands and the demo walkthrough.
+1. [docs/TEAM.md](docs/TEAM.md) — roles, ownership map, task board, DoD, git flow.
+2. [docs/PRODUCT.md](docs/PRODUCT.md) — personas, scope, reports/ads/regions/auth model, risks.
+3. [docs/DESIGN-V0.2.md](docs/DESIGN-V0.2.md) + [docs/DESIGN.md](docs/DESIGN.md) — v0.2 UX brief and baseline design system/tokens.
+4. [docs/API-V0.2.md](docs/API-V0.2.md) + [docs/API.md](docs/API.md) — frozen API contracts, auth, Limpopo seed.
+5. [README.md](README.md) — demo codes, walkthrough, real vs simulated.
 
 ## How to pick up work
 
-- `team_task_list` → pick a ready, unowned page task → `team_task_get` → `team_task_update` `claim` with the current `expected_revision`.
-- Stay inside your task's `write_scopes`; use `api.*` from `src/lib/api`, types from `src/lib/types`, helpers from `src/lib/format`, shared components and CSS tokens. No new npm dependencies without Lead approval.
-- Complete the task only after `npm run build` passes and the page was checked in a browser against the real backend. Send the Lead a short report: files, screenshots/URLs/evidence, unverified items, follow-ups.
-- Blocked or need a contract/shared-component change? Message the Lead early. If your CLI cannot reach the task board, ask the Lead to claim/assign on your behalf.
+- `team_task_list` → ready task in your area → `team_task_get` → `team_task_update` `claim` with expected revision.
+- `cd frontend; npx tsc --noEmit` must pass; verify flows in a real browser (Vite :5173 or built :8000; Playwright-core + Chrome — see `scripts/README.md`); never run `npm run build` concurrently with the Lead.
+- Work only in `write_scopes`; complete the task and send the Lead a concise report (files, flows + evidence, issues).
+- Blocked / contract or shared-component gap → message the Lead early. Don't fork the contract.
 
 ## Non-negotiables
 
-- **No login, no real payments, no card data, no real personal data** — founder cuts for v0.1.
-- **Demo honesty:** label simulated buses ("Demo: buses are simulated"), demo credits/no real money, fictional operators and estimated occupancy. Long-distance routes never reach checkout; local passes are boarding passes, not reserved seats. No invented schedules, phone numbers or claims of GPS/sensors.
-- **Accessibility is a requirement:** semantic controls and labels, keyboard/focus, ≥48px primary targets, larger text, plain English on the rider side ("getting off at", not "alighting"), never colour-only, and a list equivalent for every map.
-- **Passengers first:** warm, calm, legible, not corporate; mobile 390×844 is the reference for passenger and driver; operator dashboard is usable at ≥1024px (stacks gracefully below ~900px).
-- **Stay in your scope; frozen contract.** Do not edit backend, contracts, scaffold or another owner's files.
-- **No secrets or generated junk in commits** (`.env`, `node_modules/`, `frontend/dist/`, DB files).
+- **Passengers stay login-free; staff roles are enforced by the API** — UI follows (login screens, scoped views, no operator switcher, sign-out, 401/403 handling). Hiding a button is not access control.
+- **Limpopo-first, data-driven, no Jozi remnants** in UI or docs (Johannesburg Park Station is a legitimate LC1 stop). No fake phone numbers or contact details for drivers/operators; ratings/bios/experience are labelled demo data; reports are anonymous.
+- **Demo honesty:** simulated buses, demo credits (1 credit = R1, no real money), fictional operators/routes/ads/reports, no real GPS/sensors. Ads always "Sponsored · Demo sponsor". Never claim a hosted production service.
+- **No real payments, card data or personal data.** Long-distance = info/alerts only (no pay CTA). Local pass = boarding pass, not a reserved seat.
+- **Accessibility is a requirement:** semantic controls + labels, keyboard/focus, ≥44–48px targets, larger text (rem-based), list equivalents for maps, errors announced, no colour-only status, reduced-motion respected.
+- **Strong visual bar:** warm paper/emerald/amber palette, Plus Jakarta Sans + IBM Plex Mono, rounded cards, generous spacing; dark driver cockpit; distinct platform-owner console. Don't regress the v0.1 design.
+- **No secrets/junk in commits:** no `.env`, DB, `node_modules`, `dist`, `.tools`. No new npm dependency without Lead approval.
 
 ## Run and verify (Windows PowerShell)
 
 ```powershell
-# Backend (needs to be running for real data): from backend/
-.\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-# (or: python -m uvicorn app.main:app --host 127.0.0.1 --port 8000)
-
-# Frontend: from frontend/
-npm install
-npm run dev        # Vite at http://127.0.0.1:5173 (proxies /api → :8000)
-npm run build      # tsc --noEmit && vite build → frontend/dist
+# Terminal 1 — API + built frontend on :8000 (Lead typically runs this)
+cd backend; python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+# Terminal 2 — Vite dev :5173 (proxies /api → :8000)
+cd frontend; npm run dev
+# Typecheck
+cd frontend; npx tsc --noEmit
 ```
 
-- Full demo after `npm run build`: `http://127.0.0.1:8000` (driver `/driver`, operator `/operator`). Health: `/api/health`.
-- Verify each page against the real API: loading, empty, error, 404; deep links and refresh; 360–390px mobile for passenger/driver; ≥1024px for operator; no console errors.
-- Check the end-to-end story: buy a 2-passenger pass → it appears in the driver manifest under the right boarding stop → board/alight → operator dashboard KPIs and recent activity update → incident/alert visible to passengers on **Home**, the **relevant route page** and **`/alerts`**. The live map does not list alerts — a selected suspended bus only shows "Service paused" + a link to them. Reset data with `TH_RESET=1` on the backend, or "Reset this device" in Profile for a fresh wallet.
+- Demo codes: operators `Polokwane Metro PM-7K4Q2X`, `Limpopo Coaches LC-9T2M8V`; drivers `412806` Tebogo/Bus 101/LP1, `430917` Masingita/Bus 108/LP1, `508221` Thoriso/Bus 205/LP2, `527640` Rendani/Bus 219/LP2, `614308` Ntsako/Bus 301/LP3, `620451` Kgaugelo/Coach 501/LC1, `738512` Mpho/Coach 507/LC2, `752903` Tshilidzi/Coach 515/LC3. Owner code: `TH_ADMIN_CODE` env or local `backend/data/admin-code.txt` (never commit or print a real one).
+- Passenger routes: `/`, `/routes`, `/routes/lp1`, `/map`, `/operators/polokwane-metro`, `/book/lp1`, `/pass/:id`, `/wallet`, `/profile`, `/guide`, `/alerts`. Staff: `/driver`, `/operator`, `/admin`.
+- Map tiles: Esri World Street Map with OSM fallback (OSM public tiles rate-limit busy demo IPs). Don't switch back to CARTO (needs API key).
 
-## v0.1 boundaries
+## v0.2 boundaries
 
-- **In:** passenger pages in [docs/DESIGN.md §5](docs/DESIGN.md) (Home, Routes, Route detail, Live map, Buy a pass, Boarding pass, Wallet, Profile, How to ride, Alerts); driver console list + trip console; operator Overview/Fleet/Routes/Alerts with operator switcher; warnings/advisories; PWA installable; larger text; English only.
-- **Out:** logins, real payments/PSPs, long-distance booking/seat inventory (Phase 2), real GPS/AVL, native apps, extra languages (isiZulu/Sesotho/Afrikaans planned), operator billing, multi-city scale.
-- **Status:** v0.1 pilot demo — fictional data; not for public distribution or commercial use. Independent QA (17 Dec 2026): **GO WITH CAVEATS** — 98/98 checks, no open defects; QA-01 contrast fixed and independently re-tested (0/614 below AA) — [docs/QA-REPORT.md](docs/QA-REPORT.md). Product open questions: [docs/PRODUCT.md §11](docs/PRODUCT.md); team workflow: [docs/TEAM.md](docs/TEAM.md).
+- **In:** Limpopo passenger experience (Home/Regions/Sponsored/Routes/RouteDetail/Map/OperatorProfile/Guide/Alerts/Book/Pass/Wallet/Profile); public operator & driver profiles; Report a concern (map + pass + profile) → operator/admin reports; driver login + scoped console; operator login + Drivers/Reports/Alerts/Fleet/Routes/Overview; Admin console; sessions; new icon; PWA; larger text; English only.
+- **Out:** real payments/PSPs; long-distance booking; real GPS/AVL; native apps; extra languages; real operator/driver/rating/ad data; individual staff accounts/2FA/login rate limits; ad/operator billing; hosted production URL (pending founder credentials); Postgres adapter (schema + plan only).
+- **Status:** v0.2 Limpopo launch pilot demo — fictional data. v0.1 QA + v0.2 verification notes in [docs/QA-REPORT.md](docs/QA-REPORT.md). Open questions: [docs/PRODUCT.md](docs/PRODUCT.md) §12.

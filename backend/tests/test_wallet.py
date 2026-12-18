@@ -45,12 +45,12 @@ def test_device_id_required_on_wallet_and_pass_endpoints(client):
         client.post("/api/wallet/pin", json={"pin": "1234"}),
         client.get("/api/wallet/pin/status"),
         client.post("/api/passes/quote", json={
-            "trip_id": "t-jm1-01", "boarding_stop_id": "orlando-stadium",
-            "alighting_stop_id": "park-station", "passengers": 1,
+            "trip_id": "t-lp1-01", "boarding_stop_id": "flora-park",
+            "alighting_stop_id": "mankweng-hospital", "passengers": 1,
         }),
         client.post("/api/passes", json={
-            "trip_id": "t-jm1-01", "boarding_stop_id": "orlando-stadium",
-            "alighting_stop_id": "park-station", "passengers": 1, "pin": PIN,
+            "trip_id": "t-lp1-01", "boarding_stop_id": "flora-park",
+            "alighting_stop_id": "mankweng-hospital", "passengers": 1, "pin": PIN,
         }),
         client.post("/api/passes/anything/cancel"),
         client.get("/api/passes/anything"),

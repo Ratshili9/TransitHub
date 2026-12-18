@@ -73,6 +73,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.route-hero__op--link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 6px;
+  margin-left: -4px;
+  border-radius: 8px;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink-2) 40%, transparent);
+  text-underline-offset: 3px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.route-hero__op--link:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.5);
+}
+.route-hero__op--link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 .route-hero__name {
   font-size: 1.76rem;
   font-weight: 800;
@@ -459,6 +480,29 @@
   color: var(--ink-3);
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+.route-fact__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 32px;
+  margin-top: 3px;
+  padding: 0 2px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--brand);
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.15s ease;
+}
+.route-fact__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.route-fact__link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 /* ---------- Stop timeline ---------- */

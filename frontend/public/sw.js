@@ -1,9 +1,9 @@
-/* TransitHub service worker — app-shell caching for the pilot PWA.
+﻿/* TransitHub service worker â€” app-shell caching for the pilot PWA.
  * API calls are always network-only (live data must never be stale).
  * Navigations are network-first with the cached shell as offline fallback.
  * Hashed static assets are cache-first. Bump CACHE when shell files change.
  */
-const CACHE = "transithub-shell-v3";
+const CACHE = "transithub-shell-v4";
 const SHELL = ["/", "/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -60,3 +60,4 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+

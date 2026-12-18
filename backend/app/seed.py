@@ -1,7 +1,7 @@
-"""Deterministic demo seeding for TransitHub.
+"""Deterministic Limpopo demo seeding for TransitHub v0.2.
 
 Seed timestamps are relative to "now": trips start mid-journey so live positions
-match docs/API.md section 7, and today's analytics are always non-zero.
+match docs/API-V0.2.md section 7.6, and today's analytics are always non-zero.
 
 Helpers:
 - ``_stop_fracs`` projects each stop (a path vertex) onto the route path so the
@@ -17,13 +17,17 @@ from datetime import datetime, time as dtime, timedelta
 from .core import SAST, iso, round_half_up, safe_today_ts, sast_hour, utcnow
 from .db import write_tx
 from .seed_data import (
+    DRIVERS,
     FICTIONAL_NOTE,
-    JOZI_HOURLY_TARGET,
     LONG_DISTANCE_BOOKING_NOTE,
     OPERATORS,
+    PM_HOURLY_TARGET,
+    REGIONS,
     ROUTES,
+    SEED_ADS,
     SEED_ALERTS,
     SEED_PASSES,
+    SEED_REPORTS,
     SEED_TOPUPS,
     STOPS,
     TRIPS,
@@ -75,6 +79,9 @@ def _timestamp_today_at(now: datetime, hour: int, minute: int, second: int = 0) 
     return iso(local)
 
 
+# --------------------------------------------------------------------------- #
+# Seeding
+# --------------------------------------------------------------------------- #
 def seed_database(conn) -> None:
     now = utcnow()
     now_iso = iso(now)
@@ -83,16 +90,39 @@ def seed_database(conn) -> None:
 
     with write_tx(conn):
         # ---- meta ---------------------------------------------------------
-        conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('seeded_at', ?)", (now_iso,))
-        conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('seed_note', ?)", (FICTIONAL_NOTE,))
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES ('seeded_at', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (now_iso,),
+        )
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES ('seed_note', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (FICTIONAL_NOTE,),
+        )
+
+        # ---- regions ------------------------------------------------------
+        for region_id, name, status, sort_order in REGIONS:
+            conn.execute(
+                "INSERT INTO regions(id, name, status, sort_order) VALUES (?, ?, ?, ?)",
+                (region_id, name, status, sort_order),
+            )
 
         # ---- operators ----------------------------------------------------
         for op in OPERATORS:
             conn.execute(
-                "INSERT INTO operators(id, name, short_name, tagline, color, kind, description, operating_area, on_time_percent) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (op["id"], op["name"], op["short_name"], op["tagline"], op["color"], op["kind"],
-                 op["description"], op["operating_area"], op["on_time_percent"]),
+                """
+                INSERT INTO operators(id, name, short_name, tagline, color, kind, description,
+                    operating_area, province, since, rating, status, access_code,
+                    on_time_percent, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    op["id"], op["name"], op["short_name"], op["tagline"], op["color"], op["kind"],
+                    op["description"], op["operating_area"], op["province"], op["since"],
+                    op["rating"], op["status"], op["access_code"], op["on_time_percent"],
+                    op["sort_order"],
+                ),
             )
 
         # ---- stops --------------------------------------------------------
@@ -105,7 +135,7 @@ def seed_database(conn) -> None:
 
         # ---- routes + route_stops ----------------------------------------
         route_lookup: dict[str, dict] = {}
-        for route in ROUTES:
+        for route_index, route in enumerate(ROUTES, start=1):
             stop_ids = [item for item in route["path"] if isinstance(item, str)]
             path = _route_path(route, coords)
             fracs = _stop_fracs(path, stop_ids, coords)
@@ -128,8 +158,8 @@ def seed_database(conn) -> None:
                 INSERT INTO routes(id, code, name, kind, operator_id, fare_credits, color,
                     frequency_minutes, headway_text, operates, days, first_bus, last_bus,
                     duration_minutes, sim_duration_seconds, description, booking_enabled,
-                    booking_note, on_time_percent, path_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    booking_note, on_time_percent, path_json, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     route["id"], route["code"], route["name"], route["kind"], route["operator_id"],
@@ -137,7 +167,7 @@ def seed_database(conn) -> None:
                     route["headway_text"], route["operates"], route["days"], route["first_bus"],
                     route["last_bus"], route["duration_minutes"], route["sim_duration_seconds"],
                     route["description"], booking_enabled, booking_note, route["on_time_percent"],
-                    json.dumps(path),  # compact JSON
+                    json.dumps(path), route_index,
                 ),
             )
             for order, (stop_id, frac, mins) in enumerate(zip(stop_ids, fracs, minutes)):
@@ -153,30 +183,53 @@ def seed_database(conn) -> None:
                 "stop_fracs": dict(zip(stop_ids, fracs)),
             }
 
-        # ---- trips + walkups ---------------------------------------------
-        trip_lookup: dict[str, dict] = {}
-        for (trip_id, route_id, bus_id, bus_label, registration, driver, capacity,
-             initial_progress, crowding) in TRIPS:
-            route = route_lookup[route_id]
-            started_at = now - timedelta(seconds=initial_progress * route["sim_duration_seconds"])
+        # ---- drivers ------------------------------------------------------
+        driver_lookup: dict[str, dict] = {}
+        for (driver_id, name, operator_id, experience_years, rating, languages,
+             access_code, bio, sort_order) in DRIVERS:
             conn.execute(
                 """
-                INSERT INTO trips(trip_id, route_id, bus_id, bus_label, registration, driver_name,
-                    capacity, status, started_at, frozen_progress, crowding, run_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, 1, ?)
+                INSERT INTO drivers(id, operator_id, name, experience_years, rating, bio,
+                    languages_json, access_code, status, created_at, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
                 """,
-                (trip_id, route_id, bus_id, bus_label, registration, driver, capacity,
-                 iso(started_at), initial_progress, crowding, now_iso),
+                (driver_id, operator_id, name, experience_years, rating, bio,
+                 json.dumps(languages), access_code, now_iso, sort_order),
+            )
+            driver_lookup[driver_id] = {"id": driver_id, "name": name, "operator_id": operator_id}
+
+        # ---- trips + walkups ---------------------------------------------
+        trip_lookup: dict[str, dict] = {}
+        for (trip_id, route_id, bus_id, bus_label, registration, driver_id, capacity,
+             initial_progress, crowding, sort_order) in TRIPS:
+            route = route_lookup[route_id]
+            started_at = now - timedelta(seconds=initial_progress * route["sim_duration_seconds"])
+            driver = driver_lookup[driver_id]
+            conn.execute(
+                """
+                INSERT INTO trips(trip_id, route_id, bus_id, bus_label, registration, driver_id,
+                    capacity, status, started_at, frozen_progress, crowding, run_id, created_at,
+                    sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, 1, ?, ?)
+                """,
+                (trip_id, route_id, bus_id, bus_label, registration, driver_id, capacity,
+                 iso(started_at), initial_progress, crowding, now_iso, sort_order),
             )
             boardings, alightings = TRIP_WALKUPS[trip_id]
             conn.execute(
                 "INSERT INTO walkups(trip_id, boardings, alightings) VALUES (?, ?, ?)",
                 (trip_id, boardings, alightings),
             )
-            trip_lookup[trip_id] = {"route_id": route_id, "capacity": capacity}
+            trip_lookup[trip_id] = {
+                "route_id": route_id,
+                "capacity": capacity,
+                "driver_id": driver_id,
+                "driver_name": driver["name"],
+                "bus_label": bus_label,
+                "operator_id": route["operator_id"],
+            }
 
         # ---- seed wallets, topups, passes ---------------------------------
-        # Wallet created "earlier today" (before passes and top-ups).
         wallet_ids: dict[int, str] = {}
         wallet_credits: dict[int, int] = {}
         txn_seq = 0
@@ -188,7 +241,8 @@ def seed_database(conn) -> None:
             conn.execute(
                 "INSERT INTO transactions(id, wallet_id, type, amount_credits, description, reference, operator_id, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (f"txn-seed-{txn_seq:04d}", wallet_id, txn_type, amount, description, reference, operator_id, created_at),
+                (f"txn-seed-{txn_seq:04d}", wallet_id, txn_type, amount, description, reference,
+                 operator_id, created_at),
             )
 
         for n in range(1, len(SEED_PASSES) + 1):
@@ -201,26 +255,27 @@ def seed_database(conn) -> None:
                 "VALUES (?, ?, ?, 120, NULL, NULL, NULL, ?, ?)",
                 (wallet_id, f"seed-device-{n:02d}", f"Seed rider {n:02d}", iso(created), iso(created)),
             )
-            add_txn(wallet_id, "welcome", 120, "Welcome credits (demo)", None, None, iso(created + timedelta(seconds=2)))
+            add_txn(wallet_id, "welcome", 120, "Welcome credits (demo)", None, None,
+                    iso(created + timedelta(seconds=2)))
 
-        # Top-ups: spread over the last ~90 minutes so recent_activity shows a mix of
-        # top-ups, passes and boardings for both operators.
-        jozi_topup_offsets = [18, 21, 55, 70, 88]
-        jozi_topup_index = 0
-        highveld_topup_index = 0
+        # Top-ups: spread over the last ~90 minutes; PM has 5 top-ups (270 credits),
+        # LC has the rest (7890 credits) so recent_activity shows a mix.
+        pm_topup_offsets = [18, 21, 55, 70, 88]
+        pm_topup_index = 0
+        lc_topup_index = 0
         topup_plan: list[tuple[int, int, str]] = []
         for wallet_no, amounts in SEED_TOPUPS.items():
             for amount in amounts:
-                if wallet_no <= 11:
-                    offset = jozi_topup_offsets[jozi_topup_index % len(jozi_topup_offsets)]
-                    jozi_topup_index += 1
+                if wallet_no <= 12:
+                    offset = pm_topup_offsets[pm_topup_index % len(pm_topup_offsets)]
+                    pm_topup_index += 1
                 else:
-                    offset = 88 - (highveld_topup_index % 70)
-                    highveld_topup_index += 1
+                    offset = 88 - (lc_topup_index % 70)
+                    lc_topup_index += 1
                 topup_plan.append((wallet_no, amount, iso(safe_today_ts(now, offset))))
         topup_plan.sort(key=lambda item: item[2])
         for wallet_no, amount, ts in topup_plan:
-            op = "jozi-metro" if wallet_no <= 11 else "highveld-coaches"
+            op = "polokwane-metro" if wallet_no <= 12 else "limpopo-coaches"
             add_txn(wallet_ids[wallet_no], "topup", amount, "Top-up (demo)", None, op, ts)
             wallet_credits[wallet_no] += amount
 
@@ -264,7 +319,6 @@ def seed_database(conn) -> None:
                 "boarded_at": boarded_at,
             })
 
-        # Persist final seed wallet balances (credits = 120 + topups - fares).
         for wallet_no, wallet_id in wallet_ids.items():
             conn.execute(
                 "UPDATE wallets SET credits = ? WHERE id = ?",
@@ -284,7 +338,6 @@ def seed_database(conn) -> None:
                 (f"bl-seed-{bl_seq:04d}", operator_id, route_id, trip_id, source, passengers, created_at),
             )
 
-        # Walk-up boardings per trip, spread across the day.
         for trip_index, (trip_id, route_id, *_rest) in enumerate(TRIPS):
             operator_id = route_lookup[route_id]["operator_id"]
             for slot_index, (hour, passengers) in enumerate(WALKUP_SCHEDULE[trip_id]):
@@ -292,33 +345,27 @@ def seed_database(conn) -> None:
                 add_board_row(operator_id, route_id, trip_id, "walkup", passengers,
                               _timestamp_today_at(now, hour, minute, 15))
 
-        # Pass passengers who boarded today.
         for row in pass_rows:
             if row["status"] == "boarded" and row["boarded_at"]:
                 operator_id = route_lookup[row["route_id"]]["operator_id"]
                 add_board_row(operator_id, row["route_id"], row["trip_id"], "pass",
                               row["passengers"], row["boarded_at"])
-            elif row["status"] == "boarded":
-                # Defensive: a boarded pass always has boarded_at; fall back to created_at.
-                operator_id = route_lookup[row["route_id"]]["operator_id"]
-                add_board_row(operator_id, row["route_id"], row["trip_id"], "pass",
-                              row["passengers"], row["created_at"])
 
-        # Fill Jozi Metro's hourly commuter curve (filler walk-ups on rotating routes).
-        jozi_routes = ["jm1", "jm2", "jm3"]
+        # Fill Polokwane Metro's hourly commuter curve (filler walk-ups on rotating routes).
+        pm_routes = ["lp1", "lp2", "lp3"]
         existing: dict[int, int] = {}
         for r in conn.execute(
-            "SELECT created_at, passengers FROM boarding_log WHERE operator_id = 'jozi-metro'"
+            "SELECT created_at, passengers FROM boarding_log WHERE operator_id = 'polokwane-metro'"
         ).fetchall():
-            h = sast_hour(r["created_at"])
-            existing[h] = existing.get(h, 0) + int(r["passengers"])
+            hour = sast_hour(r["created_at"])
+            existing[hour] = existing.get(hour, 0) + int(r["passengers"])
         filler_index = 0
-        for hour in sorted(JOZI_HOURLY_TARGET):
-            remaining = JOZI_HOURLY_TARGET[hour] - existing.get(hour, 0)
+        for hour in sorted(PM_HOURLY_TARGET):
+            remaining = PM_HOURLY_TARGET[hour] - existing.get(hour, 0)
             if remaining > 0:
-                route_id = jozi_routes[filler_index % len(jozi_routes)]
+                route_id = pm_routes[filler_index % len(pm_routes)]
                 filler_index += 1
-                add_board_row("jozi-metro", route_id, None, "walkup", remaining,
+                add_board_row("polokwane-metro", route_id, None, "walkup", remaining,
                               _timestamp_today_at(now, hour, 22 + (hour % 3) * 7, 30))
 
         # ---- seeded alerts ------------------------------------------------
@@ -334,4 +381,46 @@ def seed_database(conn) -> None:
                 (spec["id"], spec["operator_id"], spec["route_id"], spec["trip_id"],
                  spec["type"], spec["severity"], spec["title"], spec["message"],
                  spec["source"], iso(created), iso(expires)),
+            )
+
+        # ---- seeded ads ---------------------------------------------------
+        for spec in SEED_ADS:
+            created_at = iso(now - timedelta(minutes=spec["created_minutes_ago"]))
+            starts_at = iso(now - timedelta(minutes=spec["starts_minutes_ago"]))
+            ends_at = iso(now + timedelta(minutes=spec["ends_minutes_from_now"]))
+            conn.execute(
+                """
+                INSERT INTO ads(id, advertiser, title, body, cta_label, cta_url, placement,
+                    status, starts_at, ends_at, click_count, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (spec["id"], spec["advertiser"], spec["title"], spec["body"], spec["cta_label"],
+                 spec["cta_url"], spec["placement"], spec["status"], starts_at, ends_at,
+                 spec["click_count"], created_at, created_at),
+            )
+
+        # ---- seeded rider reports -----------------------------------------
+        for spec in SEED_REPORTS:
+            trip = trip_lookup[spec["trip_id"]]
+            route = route_lookup[trip["route_id"]]
+            operator_name = next(o["name"] for o in OPERATORS if o["id"] == trip["operator_id"])
+            assert trip["operator_id"] == spec["operator_id"], spec
+            created_at = iso(now - timedelta(minutes=spec["created_minutes_ago"]))
+            resolved_at = (
+                iso(now - timedelta(minutes=spec["resolved_minutes_ago"]))
+                if spec["resolved_minutes_ago"] is not None
+                else None
+            )
+            conn.execute(
+                """
+                INSERT INTO reports(id, reference, category, message, status, created_at,
+                    resolved_at, resolution_note, operator_id, operator_name, driver_id,
+                    driver_name, trip_id, bus_label, route_id, route_code, route_name,
+                    reporter_device_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                """,
+                (spec["id"], spec["reference"], spec["category"], spec["message"], spec["status"],
+                 created_at, resolved_at, spec["resolution_note"], trip["operator_id"],
+                 operator_name, trip["driver_id"], trip["driver_name"], spec["trip_id"],
+                 trip["bus_label"], trip["route_id"], route["code"], route["name"]),
             )

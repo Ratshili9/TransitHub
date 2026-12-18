@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, FlaskConical, Info, Siren, UserRound } from "lucide-react";
 import { BackButton, ErrorState, RouteBadge, Skeleton, Toast } from "../../components/ui";
 import { api, ApiError } from "../../lib/api";
+import { isAuthError } from "../../lib/auth";
 import { useDocumentTitle, usePolling } from "../../lib/hooks";
 import type { DriverManifest } from "../../lib/types";
 import TripControlCard from "./TripControlCard";
@@ -11,6 +12,7 @@ import WalkupCard from "./WalkupCard";
 import CrowdingCard from "./CrowdingCard";
 import IncidentCard from "./IncidentCard";
 import { PausedBanner, TripStatusBadge } from "./driverUi";
+import { useDriverSession } from "./driverSession";
 
 function TripSkeleton() {
   return (
@@ -78,8 +80,16 @@ export default function DriverTripPage() {
 function DriverTripConsole({ tripId }: { tripId: string }) {
   const poll = usePolling<DriverManifest>(() => api.getManifest(tripId), 2000, Boolean(tripId));
   const { data: manifest, error, loading, lastUpdated, refresh } = poll;
+  const { authLost } = useDriverSession();
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
+
+  // Session expired / revoked → back to driver sign-in.
+  useEffect(() => {
+    if (error && isAuthError(error)) {
+      authLost("Your session ended. Please sign in again.");
+    }
+  }, [error, authLost]);
 
   useEffect(
     () => () => {
@@ -100,6 +110,9 @@ function DriverTripConsole({ tripId }: { tripId: string }) {
   useDocumentTitle(manifest ? `${manifest.trip.bus_label} · Driver console` : "Driver console");
 
   const notFound = error instanceof ApiError && error.status === 404;
+  const forbidden =
+    error instanceof ApiError &&
+    (error.code === "NOT_YOUR_TRIP" || (error.status === 403 && !isAuthError(error)));
 
   if (!manifest) {
     if (loading) {
@@ -124,6 +137,27 @@ function DriverTripConsole({ tripId }: { tripId: string }) {
             <div className="driver-state-actions">
               <Link to="/driver" className="btn btn--primary">
                 Back to driver console
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    if (forbidden) {
+      return (
+        <div className="page driver-page trip-page">
+          <div className="trip-backrow">
+            <BackButton to="/driver" plain label="Back to driver console" />
+            <span className="trip-backrow__label">All trips</span>
+          </div>
+          <div className="driver-state-card">
+            <ErrorState
+              title="This trip isn't assigned to you"
+              message="Only the driver assigned to this bus can open its console. Sign in with the code for the bus you're driving, or ask your operator to assign the trip to you."
+            />
+            <div className="driver-state-actions">
+              <Link to="/driver" className="btn btn--primary">
+                Back to my trips
               </Link>
             </div>
           </div>
@@ -171,14 +205,19 @@ function DriverTripConsole({ tripId }: { tripId: string }) {
             <span className="mono trip-head__reg">{trip.registration}</span>
             <span aria-hidden="true">·</span>
             <UserRound size={14} aria-hidden="true" />
-            <span>{trip.driver_name}</span>
+            <span>{trip.driver && trip.driver.id ? trip.driver.name : "Driver not assigned"}</span>
+            {trip.driver && trip.driver.id && trip.driver.experience_years > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{trip.driver.experience_years} yrs driving</span>
+              </>
+            )}
           </p>
         </div>
         <p className="trip-demo">
           <FlaskConical size={13} aria-hidden="true" />
           <span>
-            Demo simulation · bus position and ETAs are simulated; on-board numbers are estimates. No login in this
-            pilot.
+            Demo simulation · bus position and ETAs are simulated; on-board numbers are estimates.
           </span>
         </p>
       </header>
@@ -227,7 +266,7 @@ function DriverTripConsole({ tripId }: { tripId: string }) {
           <Link to="/driver" className="dh-link">
             <ArrowLeft size={14} aria-hidden="true" /> All trips
           </Link>
-          <span className="dh-pilot">TransitHub pilot demo v0.1 · Simulated buses</span>
+          <span className="dh-pilot">TransitHub · Limpopo pilot v0.2 · Simulated buses</span>
         </div>
       </footer>
 

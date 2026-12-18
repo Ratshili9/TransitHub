@@ -1,155 +1,87 @@
-# TransitHub — backend (pilot demo v0.1)
+# TransitHub — backend (v0.2 Limpopo launch)
 
-FastAPI + stdlib `sqlite3` backend for the TransitHub pilot demo: live (simulated) buses,
-routes/stops/schedules, an anonymous device wallet with demo credits and a 4-digit PIN,
-boarding passes, a driver console, and operator analytics + alerts.
+FastAPI + SQLite backend for the TransitHub pilot. It serves the JSON API under `/api` **and** the built frontend (`../frontend/dist`) on the same origin, so one process is the whole demo.
 
-**Demo only:** operators, buses, schedules and passengers are fictional; bus positions are a
-simulation; credits are not money. Driver and operator endpoints are open (no auth) by design
-for the pilot and must not be exposed publicly.
+**Demo only:** operators, drivers, routes, schedules, ratings, bios, ads and reports are fictional; bus positions are simulated; credits are not money. Staff auth uses shared, rotatable access codes (pilot-grade) — not production SSO. Never expose the demo publicly without rotating the seed codes and setting a strong `TH_ADMIN_CODE`.
 
-Contract: [docs/API.md](../docs/API.md). Base URL: `/api`. Every error is
-`{"error": {"code": "...", "message": "..."}}`.
+- Contracts: [docs/API.md](../docs/API.md) (v0.1 baseline) + [docs/API-V0.2.md](../docs/API-V0.2.md) (v0.2: auth, admin, profiles, reports, ads, regions, Limpopo seed)
+- Product/UX: [docs/PRODUCT.md](../docs/PRODUCT.md), [docs/DESIGN-V0.2.md](../docs/DESIGN-V0.2.md)
+- Deployment / live DB: [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md)
+- Tests: 121 pytest tests in `tests/`
 
 ## Run
 
 ```powershell
 cd backend
-python -m pip install -r requirements.txt   # fastapi, uvicorn, pydantic, pytest, httpx
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -m pytest -q          # 121 passed (SQLite, temp DB per test, ~25–70 s)
+.\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-- Serves the API at `http://127.0.0.1:8000/api` and, if `frontend/dist` exists, the built SPA
-  at `/` (non-`/api` GET paths fall back to `index.html`; `/assets/*` are served as files).
-  If `frontend/dist` is absent only the API is served (`/` → JSON 404). Checked at request
-  time, so a frontend build made after startup is picked up without a restart.
-- OpenAPI docs: `http://127.0.0.1:8000/docs`.
-- First startup creates and seeds the DB automatically. No external services are used.
+Health: `GET http://127.0.0.1:8000/api/health` → `{"status":"ok","version":"0.2.0"}`. From the repo root you can also run `.\scripts\start-demo.ps1` (builds frontend + serves everything).
 
-### Database, env vars, reset
+### Environment
 
-| Env var | Meaning |
+| Variable | Meaning |
 |---|---|
-| `TH_DB_PATH` | SQLite file path. Default: `backend/data/transithub.db`. |
-| `TH_RESET=1` | Delete + recreate + reseed the DB at startup (demo reset). |
-| `TH_SCHEMA_VERSION` (internal) | Bumped when schema/seed changes; older DB files are rebuilt automatically. |
+| `TH_DB_PATH` | SQLite file (default `backend/data/transithub.db`). Parent directories are created. |
+| `TH_RESET=1` | Wipe + reseed on next start (demo only; also clears staff sessions + wallets). |
+| `TH_ADMIN_CODE` | Owner-console sign-in code for `/admin`. If unset, a random 12-char code is generated into `<db dir>/admin-code.txt` and printed to stderr. Set a strong value on any live/pitch host; never commit it. |
+| `TH_CORS_ORIGINS` | Optional comma-separated origins (default `*` for local demos). The app is same-origin; restrict for live. |
+| `DATABASE_URL` | **Not used in v0.2** — PostgreSQL/Supabase support is deferred (see below). |
 
-```powershell
-# Fresh demo state (from backend/):
-$env:TH_RESET = "1"; python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-# or simply delete backend/data/transithub.db* while the server is stopped.
-```
+On first boot the DB is created and seeded with the fictional **Limpopo** network (2 operators, 6 routes LP1–LP3 / LC1–LC3, 20 stops, 8 drivers/trips, 22 passes, 3 alerts, 2 demo ads, 3 seed reports, 9 regions, demo analytics). Schema version: **3** (`SCHEMA_VERSION` in `db.py`) — an older SQLite DB is rebuilt automatically.
 
-The DB uses WAL mode; one connection per request; writes use `BEGIN IMMEDIATE` so wallet
-debits and pass creation are atomic. A background `asyncio` task ticks every second:
-it persists progress for running trips and expires alerts. Reads derive positions from
-`started_at` (or `frozen_progress` when suspended) so they are correct even if the ticker is
-behind. Runtime files (DB, `__pycache__`, `.pytest_cache`, `.venv`) are gitignored.
+## Auth (v0.2)
 
-## Tests
+Opaque bearer tokens (32 random bytes hex) in a `sessions` table, 7-day expiry, sent as `Authorization: Bearer <token>`.
 
-```powershell
-cd backend
-python -m pytest -q          # 77 tests, fresh temp DB per test (TH_DB_PATH + TH_RESET=1)
-```
+| Role | Login | Scope |
+|---|---|---|
+| Owner (admin) | `POST /api/admin/login {code}` | `/api/admin/*` — overview, operators (create + starter clone, suspend/activate/rotate), ads, regions, reports |
+| Operator | `POST /api/operator/login {code}` — company access code | `/api/operator/*` — own company only (overview, alerts, drivers, reports) |
+| Driver | `POST /api/driver/login {code}` — 6-digit code | `/api/driver/*` — only trips assigned to that driver (`403 NOT_YOUR_TRIP` otherwise) |
 
-`tests/conftest.py` gives every test its own seeded temp DB and a `TestClient` entered as a
-context manager (required for FastAPI lifespan: seeding + ticker). Coverage follows
-docs/API.md §8: public reads, wallet/welcome/top-up/PIN (hashed, never returned), quote,
-purchase + atomic deduction + idempotency, insufficient credits, stop-order / long-distance
-rejection, cancel + refund, pass detail, driver board/alight/walk-ups/crowding, incidents
-(suspend + alert visible), start/end/resume, operator overview (both operators) + alert
-create/resolve, simulator progress/frozen/loop/ETA formulas, ticker + alert expiry, SPA
-fallback, and a full end-to-end demo loop.
+Suspending an operator hides it from every public read + blocks operator/driver logins; suspending/deactivating/rotating deletes existing sessions. `POST /api/auth/logout` revokes the bearer token. Session checks: `GET /api/{admin,operator,driver}/session`. Passengers stay login-free (`X-Device-Id` device wallet + PBKDF2-hashed 4-digit PIN).
 
-## Module map
+**Demo credentials (fictional; rotate before any real launch):** operators `PM-7K4Q2X` (Polokwane Metro) / `LC-9T2M8V` (Limpopo Coaches); drivers `412806`, `430917`, `508221`, `527640`, `614308`, `620451`, `738512`, `752903` (see README table). Owner code: your `TH_ADMIN_CODE` (or local `data/admin-code.txt`). Seed codes are defined in `seed_data.py`.
+
+## Modules
 
 | File | Responsibility |
 |---|---|
-| `app/main.py` | FastAPI app, CORS (`*`), lifespan (init DB + ticker), error handlers, API router wiring, SPA fallback. |
-| `app/core.py` | UTC/SAST time helpers (`...Z` timestamps), `ApiError`, rounding, IDs/references, validation helpers. |
-| `app/db.py` | Schema DDL, `connect`, `init_db` (seed/reset/version), per-request `get_db`, `write_tx`. |
-| `app/seed_data.py` | Static fictional seed data: operators, stops, routes/paths, buses, walk-ups, seeded passes, top-ups, alerts. |
-| `app/seed.py` | Seeding logic: path/stop fractions, relative timestamps, walk-up/boarding-log curve, seed passes/alerts. |
-| `app/sim.py` | Fast sim clock: progress, position/bearing, stop state + ETA formulas, live-trip/alert serialisers, ticker. |
-| `app/catalog.py` | Read models: operators, `RouteSummary`, `RouteDetail`, live trips. |
-| `app/public.py` | `GET /api/health`, `/operators`, `/routes`, `/routes/{id}`, `/live`, `/alerts`. |
-| `app/schemas.py` | Pydantic request-body models (validated by hand → `400 VALIDATION`, never 422). |
-| `app/wallet_logic.py` | Wallet auto-create + welcome credits, PBKDF2 PIN hashing, pass/wallet serialisation. |
-| `app/wallet.py` | `GET/PATCH /api/wallet`, `POST /api/wallet/topup`, `POST /api/wallet/pin`, `GET /api/wallet/pin/status`. |
-| `app/passes.py` | `POST /api/passes/quote`, `POST /api/passes`, `POST /api/passes/{id}/cancel`, `GET /api/passes/{id}`. |
-| `app/driver.py` | `/api/driver/trips` (+ manifest, start, end, resume, board, alight, walkups, crowding, incidents). |
-| `app/operator.py` | `GET /api/operator/overview`, `POST /api/operator/alerts`, `POST /api/operator/alerts/{id}/resolve`. |
+| `app/main.py` | FastAPI app, lifespan (init DB + simulation ticker), CORS, error format, routers, SPA static serving + `/api` fallback |
+| `app/db.py` | SQLite access (`connect`, `write_tx` with `BEGIN IMMEDIATE`, `init_db`, `get_db`), schema (18 tables, `SCHEMA_VERSION`) |
+| `app/seed_data.py` / `seed.py` | Limpopo demo data (stops, routes/paths, operators, drivers, trips, passes, alerts, ads, regions, reports, analytics) + seeding |
+| `app/sim.py` | Route geometry, live positions/ETAs (demo fast clock, loop at destination), alerts helpers, background ticker |
+| `app/auth.py` | Admin/operator/driver login, bearer sessions, role dependencies, code generation/rotation, admin-code bootstrap |
+| `app/wallet.py` / `wallet_logic.py` | Device wallet, PIN (PBKDF2-HMAC-SHA256), top-ups, ledger |
+| `app/passes.py` | Quote / create / cancel passes (atomic debit, idempotency, stop-order + operator visibility validation), pass detail |
+| `app/driver.py` | Driver trips (scoped), manifest, board/alight, walk-ups, crowding, incidents, start/end/resume |
+| `app/operator.py` | Operator overview, alerts, drivers CRUD/assign/rotate, reports list/resolve |
+| `app/admin.py` | Admin overview, operators (list/create/slug/starter-network clone/suspend/activate/rotate), all-operator reports |
+| `app/ads.py`, `app/public.py` | Ads CRUD + public feed/click counter; public operators/routes/regions/ads/reports/operator profile |
+| `app/catalog.py`, `app/shapes.py`, `app/core.py` | Serializers, route/trip shapes, time/error helpers |
+| `app/schemas.py` | Pydantic request models |
 
-## Implementation notes (interpretations of docs/API.md)
+## Test suite
 
-- **Quote & long-distance:** `POST /api/passes/quote` returns `409 ROUTE_NOT_BOOKABLE` (message =
-  booking note) for long-distance trips, per §3 validation ("route booking enabled"). So a
-  successful quote always has `booking_enabled: true`, `message: null`. Create behaves the same.
-  Long-distance routes advertise `booking_enabled: false` on `GET /api/routes/{id}`; check that
-  before quoting.
-- **Alert scoping:** network-wide operator alerts (`route_id: null`) appear in `GET /api/live`,
-  `GET /api/alerts` and `GET /api/alerts?operator_id=...` and in the operator overview. They are
-  not attached to a specific route: route detail `alerts`, route `alert_count` and driver
-  manifest alerts are strictly route-scoped (`route_id == route`, or `trip_id == trip` for the
-  manifest). `GET /api/alerts?route_id=X` returns only alerts with `route_id == X`.
-- **Run scoping:** each trip has a `run_id`. `start` increments it, expires `active` passes from
-  the previous run and completes `boarded` ones. The driver manifest lists only the current
-  run's passes with status `active | boarded | completed`; older runs' passes stay in wallet
-  history but are not listed again. `end` expires active passes, completes boarded passes and
-  zeroes walk-ups so `summary.onboard == 0`; the manifest then shows the run's completed passes.
-- **Resume:** `POST /api/driver/trips/{trip_id}/resume` only works on `suspended` trips (else
-  `409 TRIP_NOT_SUSPENDED`) and continues from the frozen progress. `start` on a suspended trip
-  restarts the run from progress 0 (new `run_id`).
-- **Effects of incidents:** `breakdown`, `accident` and `diversion` suspend the trip (frozen
-  position) and create a `critical`/`critical`/`warning` driver alert valid for 2 hours; `delay`
-  keeps the trip running and creates a `warning` alert. Incidents are accepted while running or
-  suspended; `409 TRIP_NOT_RUNNING` on completed/scheduled trips. Default title: e.g.
-  `"Breakdown on JM2"`.
-- **Counts:** `DriverTrip.expected_boardings` is the number of active passes;
-  `manifest.summary.expected_boardings` is the sum of their passengers;
-  `expected_passengers`/`boarded_passengers` are passenger counts. `onboard` is always
-  `max(0, boarded pass pax + walk-up boardings − walk-up alightings)` and
-  `occupancy_percent = round_half_up(onboard / capacity × 100)` clamped to 0–100.
-- **Crowding / nearest bus:** `RouteSummary.crowding` and `next_departure_minutes` both use the
-  running trip closest to the origin, i.e. minimal `(0 − progress) mod 1` (the next bus to
-  reach/return to the origin). Suspended trips are excluded from ETAs and `live_buses` but stay
-  in `/api/live`, route `live_trips`, the fleet list and the map.
-- **Top-ups KPI:** `topups_today_credits` sums today's `topup` transactions for the operator
-  plus network-wide (device) top-ups (`operator_id IS NULL`), so real demo-device top-ups show
-  up on both dashboards. `passengers_today` = today's `boarding_log` passengers (walk-up
-  boardings + boarded pass passengers; includes seeded commuter rows). `passes_sold_today` /
-  `credits_redeemed_today` exclude cancelled passes. `active_buses` = running only;
-  `total_buses` = distinct buses of the operator; `fleet` lists every trip (all statuses).
-- **Seeded analytics:** the `hourly_boardings` commuter curve (morning peak 06–08, quieter
-  midday, rise 16–18) is seeded across **all** hours 05–22 (not truncated at the current hour)
-  so KPIs/charts are plausible and non-zero at any demo start time. `passes_sold_today` and
-  `topups_today_credits` are kept "today" even just after midnight. Filler walk-up rows are
-  attributed to rotating Jozi routes so route numbers sum to the operator totals.
-- **Validation limits:** driver incident `message` 3–240 chars, optional `title` 1–100;
-  operator alert `title` 1–100, `message` 3–500, `expires_in_minutes` 5–480 (default 60);
-  `display_name` 1–40 trimmed; top-up `amount_credits` ∈ {20, 50, 100}; `passengers` int 1–6.
-  `PATCH /api/wallet` returns `{"id", "display_name"}`. `Idempotency-Key` is scoped per wallet
-  and returns the original pass (HTTP 201) without charging again.
-- **PIN:** 4 digits (`^\d{4}$`), stored only as PBKDF2-HMAC-SHA256 with a random 16-byte salt and
-  120 000 iterations (`pin_hash`, `pin_salt`, `pin_iterations`); never returned. Changing an
-  existing PIN requires `current_pin` (`400 PIN_REQUIRED` if missing, `403 INVALID_PIN` if
-  wrong). Pass purchase uses `401 PIN_NOT_SET` / `401 INVALID_PIN`; `401` vs `403` follows the
-  contract.
-- **Seeded passes/wallets:** `seed-wallet-01..15` (device ids `seed-device-01..15`) own
-  `pass-seed-01..15` / references `TH-SEED01..15`. They are never tied to a real browser device
-  and cannot be cancelled or read by a device wallet.
-- **Static serving:** unknown `/api/*` GETs (and `/api`) return JSON errors; all other GET paths
-  serve `frontend/dist` when built, with SPA fallback to `index.html` (path traversal is
-  rejected).
-- All timestamps are ISO-8601 UTC with milliseconds and a `Z` suffix. "Today" analytics use the
-  SAST (UTC+2) calendar day.
+`tests/` — 121 tests, fresh temp SQLite DB per test (`conftest.py` sets `TH_DB_PATH` + `TH_RESET=1` and `TH_ADMIN_CODE`, uses `TestClient` as a context manager so lifespan runs):
+`test_public` (seed + public reads), `test_public_v02` (operator profiles, ads, regions, reports), `test_auth` (logins, sessions, revocation, role boundaries, admin-code bootstrap), `test_wallet`, `test_passes`, `test_driver` (manifest, board/alight, walk-ups, crowding, incidents, scoping), `test_operator` (overview, drivers, reports, alerts, scoping), `test_admin` (overview, onboarding + starter cloning, suspend/activate/rotate, ads, regions, reports), `test_sim` (positions, ETAs, loops, suspension/resume, ticker, expiry), `test_spa`, `test_flow` (full passenger→driver→operator→admin loop).
 
-## Open-by-design (pilot blockers, not production)
+Run a live check too: `python scripts/qa-api-v02.py` (repo root) expects a fresh temporary server on `:8021` — 78/78 checks, see [docs/QA-REPORT.md](../docs/QA-REPORT.md) Part A.
 
-- No login/authentication: driver and operator endpoints are open; a wallet is just an
-  `X-Device-Id` header, so anyone who knows a device id can use that wallet (PIN protects
-  spending but the demo has no rate limiting / lockout).
-- No real payments, card data or personal data; demo credits and fictional identities only.
-- Do not expose this build publicly; add auth, payments, rate limiting and audit logging before
-  any real pilot.
+## SQLite vs PostgreSQL / Supabase
+
+- **v0.2 runs on SQLite.** Single process + a file on a persistent disk is the recommended January-pilot deployment (see `Dockerfile` / `render.yaml` / `docs/DEPLOYMENT.md`).
+- **PostgreSQL/Supabase is not wired into the app yet** — `DATABASE_URL` is ignored. Reference DDL: [`backend/supabase/schema.sql`](supabase/schema.sql) (18 tables, PostgreSQL syntax, generated from `db.py`); migration plan + caveats: [`backend/supabase/README.md`](supabase/README.md). This was deferred because no Supabase project/credentials were available and the DB-migration workstream hit repeated subagent transport failures.
+- When implementing: add `psycopg[binary]`, a dialect adapter keeping the `execute`/`fetchone`/`write_tx` interface, `SELECT … FOR UPDATE` on wallet rows for atomic pass purchase/idempotency, `init_db` seeding for Postgres, `tests/test_postgres.py` (skippable without `TEST_DATABASE_URL`), then smoke-test against Supabase and retire SQLite in production. Details in `supabase/README.md`.
+
+## Notes / known pilot limitations
+
+- Staff auth = shared rotatable codes (no individual accounts, 2FA or login rate limiting); single owner code; no audit log.
+- Reports are anonymous to operator/admin (reporter device id is never returned); no reply channel to riders; rate limit 5 reports/device/hour.
+- Seed data is fictional; a real launch needs real operators/routes and rotated codes.
+- Map tiles are a frontend concern (Esri demo tiles, see `frontend/src/components/TransitMap.tsx`).
+- `TH_RESET=1` destroys all data in the target SQLite file — demo only.

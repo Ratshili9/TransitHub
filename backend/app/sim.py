@@ -1,10 +1,9 @@
-"""Simulation clock, route geometry and shared read serialisers.
+"""Simulation clock, route geometry and shared read serialisers (v0.2).
 
 The demo clock is fast: a full lap takes ``sim_duration_seconds`` (360-480 s for
-local routes, 900 s for coaches). Running trips derive their progress at read
+local routes, 780-900 s for coaches). Running trips derive their progress at read
 time from ``started_at``; suspended trips stay frozen on ``frozen_progress``.
-The background ticker only persists progress and expires alerts - reads never
-depend on the ticker having run.
+The background ticker persists progress, expires alerts and cleans sessions.
 """
 from __future__ import annotations
 
@@ -16,6 +15,7 @@ from typing import Any, Optional
 
 from .core import clamp, iso, parse_iso, round_half_up, utcnow
 from .db import connect, write_tx
+from .shapes import serialize_driver_public, serialize_operator, unassigned_driver
 
 
 # --------------------------------------------------------------------------- #
@@ -159,7 +159,7 @@ def build_live_trip(
     geometry: Optional[dict[str, Any]] = None,
     boarded_passengers: Optional[int] = None,
 ) -> dict[str, Any]:
-    """Build the ``LiveTrip`` payload for one trip row at ``now``."""
+    """Build the ``LiveTrip`` payload (v0.2: embeds public driver + operator)."""
     trip = dict(trip)
     geo = geometry or load_geometry(conn, trip["route_id"])
     route = geo["route"]
@@ -183,9 +183,26 @@ def build_live_trip(
     onboard = max(0, int(boarded_passengers) + walkup_boardings - walkup_alightings)
     capacity = int(trip["capacity"])
     occupancy = clamp(round_half_up(onboard / capacity * 100.0), 0, 100) if capacity > 0 else 0
-    operator = conn.execute(
-        "SELECT name FROM operators WHERE id = ?", (route["operator_id"],)
+
+    operator_row = conn.execute(
+        "SELECT * FROM operators WHERE id = ?", (route["operator_id"],)
     ).fetchone()
+    operator_payload = (
+        serialize_operator(operator_row)
+        if operator_row is not None
+        else {
+            "id": route["operator_id"], "name": route["operator_id"], "short_name": route["operator_id"],
+            "tagline": "", "color": route["color"], "kind": route["kind"], "description": "",
+            "operating_area": "", "province": "", "since": 0, "rating": 0.0, "status": "active",
+        }
+    )
+    driver_row = None
+    if trip.get("driver_id"):
+        driver_row = conn.execute(
+            "SELECT * FROM drivers WHERE id = ?", (trip["driver_id"],)
+        ).fetchone()
+    driver_payload = serialize_driver_public(driver_row) if driver_row is not None else unassigned_driver()
+    driver_name = driver_row["name"] if driver_row is not None else "Unassigned"
     bearing_rounded = round(bearing, 1) % 360.0
 
     return {
@@ -196,11 +213,13 @@ def build_live_trip(
         "route_kind": route["kind"],
         "route_color": route["color"],
         "operator_id": route["operator_id"],
-        "operator_name": operator["name"] if operator else route["operator_id"],
+        "operator_name": operator_payload["name"],
+        "operator": operator_payload,
         "bus_id": trip["bus_id"],
         "bus_label": trip["bus_label"],
         "registration": trip["registration"],
-        "driver_name": trip["driver_name"],
+        "driver_name": driver_name,
+        "driver": driver_payload,
         "status": trip["status"],
         "lat": round(lat, 6),
         "lng": round(lng, 6),
@@ -214,14 +233,6 @@ def build_live_trip(
         "occupancy_percent": occupancy,
         "updated_at": iso(now),
     }
-
-
-def running_progresses(conn, route_id: str, sim_duration_seconds: float, now: datetime) -> list[float]:
-    rows = conn.execute(
-        "SELECT started_at, status, frozen_progress FROM trips WHERE route_id = ? AND status = 'running'",
-        (route_id,),
-    ).fetchall()
-    return [trip_progress(dict(r), sim_duration_seconds, now) for r in rows]
 
 
 def alert_dict(row, now: datetime) -> dict[str, Any]:
@@ -249,6 +260,7 @@ _ALERT_SELECT = """
     SELECT a.*, o.name AS operator_name, r.code AS route_code
     FROM alerts a
     JOIN operators o ON o.id = a.operator_id
+    LEFT JOIN regions rg ON rg.name = o.province
     LEFT JOIN routes r ON r.id = a.route_id
 """
 
@@ -260,8 +272,15 @@ def get_active_alerts(
     route_id: Optional[str] = None,
     trip_id: Optional[str] = None,
     route_or_trip: Optional[tuple[str, str]] = None,
+    visible_only: bool = False,
+    active_operators_only: bool = False,
+    limit: Optional[int] = None,
 ) -> list[dict[str, Any]]:
-    """Active (unexpired) alerts, newest first, filtered as requested."""
+    """Active (unexpired) alerts, newest first, filtered as requested.
+
+    ``visible_only`` keeps alerts of active operators in live regions (public reads);
+    ``active_operators_only`` keeps alerts of active operators (admin overview).
+    """
     clauses = ["a.active = 1", "(a.expires_at IS NULL OR a.expires_at > ?)"]
     params: list[Any] = [iso(now)]
     if operator_id is not None:
@@ -276,11 +295,18 @@ def get_active_alerts(
     if route_or_trip is not None:
         clauses.append("(a.route_id = ? OR a.trip_id = ?)")
         params.extend([route_or_trip[0], route_or_trip[1]])
+    if visible_only:
+        clauses.append("o.status = 'active' AND rg.status = 'live'")
+    if active_operators_only:
+        clauses.append("o.status = 'active'")
     rows = conn.execute(
         _ALERT_SELECT + " WHERE " + " AND ".join(clauses) + " ORDER BY a.created_at DESC, a.id DESC",
         params,
     ).fetchall()
-    return [alert_dict(r, now) for r in rows]
+    alerts = [alert_dict(r, now) for r in rows]
+    if limit is not None:
+        alerts = alerts[:limit]
+    return alerts
 
 
 def get_alert_row(conn, alert_id: str):
@@ -304,8 +330,9 @@ def next_alert_id(conn) -> str:
 # Background ticker
 # --------------------------------------------------------------------------- #
 def tick_once(db_path: Optional[str] = None, now: Optional[datetime] = None) -> None:
-    """Persist current progress for running trips and expire stale alerts."""
+    """Persist running progress, expire stale alerts and clean expired sessions."""
     now = now or utcnow()
+    now_iso = iso(now)
     conn = connect(db_path)
     try:
         with write_tx(conn):
@@ -325,8 +352,9 @@ def tick_once(db_path: Optional[str] = None, now: Optional[datetime] = None) -> 
                 )
             conn.execute(
                 "UPDATE alerts SET active = 0 WHERE active = 1 AND expires_at IS NOT NULL AND expires_at <= ?",
-                (iso(now),),
+                (now_iso,),
             )
+            conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now_iso,))
     finally:
         conn.close()
 

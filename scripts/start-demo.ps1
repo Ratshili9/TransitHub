@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Build the passenger/driver/operator frontend and serve the whole TransitHub pilot demo from FastAPI.
 
@@ -17,6 +17,7 @@
 #>
 param(
   [int]$Port = 8000,
+  [string]$AdminCode = "",
   [switch]$NoBuild,
   [switch]$Reset
 )
@@ -34,6 +35,9 @@ if (-not $NoBuild -or -not (Test-Path "frontend/dist/index.html")) {
   Pop-Location
 }
 
+if ($AdminCode) { $env:TH_ADMIN_CODE = $AdminCode }
+if (-not $env:TH_ADMIN_CODE) { Write-Host "==> No TH_ADMIN_CODE set: the server will generate one into backend\data\admin-code.txt on first boot (or pass -AdminCode)." -ForegroundColor Yellow }
+
 if ($Reset) {
   $env:TH_RESET = "1"
   Write-Host "==> Demo database will be recreated and reseeded." -ForegroundColor Yellow
@@ -47,3 +51,4 @@ Write-Host "==> TransitHub pilot demo: http://127.0.0.1:$Port" -ForegroundColor 
 Write-Host "    Passenger /   Driver /driver   Operator /operator   API /api/health"
 Set-Location $backend
 & $py -m uvicorn app.main:app --host 127.0.0.1 --port $Port
+

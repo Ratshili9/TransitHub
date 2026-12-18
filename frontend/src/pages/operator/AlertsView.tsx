@@ -10,10 +10,19 @@ export interface AlertsViewProps {
   resolvingId: string | null;
   onResolve: (alertId: string) => void;
   onPublished: (alert: ServiceAlert) => Promise<void> | void;
+  onAuthLost: (caught?: unknown) => void;
 }
 
 /** Alerts workspace: live list + always-visible composer. */
-export default function AlertsView({ data, alerts, now, resolvingId, onResolve, onPublished }: AlertsViewProps) {
+export default function AlertsView({
+  data,
+  alerts,
+  now,
+  resolvingId,
+  onResolve,
+  onPublished,
+  onAuthLost,
+}: AlertsViewProps) {
   return (
     <div className="op-alerts-layout">
       <section className="op-card op-alertsworkspace" aria-labelledby="op-alertsworkspace-title">
@@ -72,11 +81,11 @@ export default function AlertsView({ data, alerts, now, resolvingId, onResolve, 
 
       <aside className="op-compose-col" aria-label="Publish a service alert">
         <AlertComposer
-          operatorId={data.operator.id}
           operatorName={data.operator.name}
           routes={data.routes}
           variant="inline"
           onPublished={onPublished}
+          onAuthLost={onAuthLost}
         />
       </aside>
     </div>
