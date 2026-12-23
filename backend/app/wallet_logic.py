@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 from fastapi import Request
 
-from .core import DEVICE_HEADER, ApiError, iso, new_id, utcnow
+from .core import DEVICE_HEADER, ApiError, iso, new_id, new_sortable_id, utcnow
 from .db import write_tx
 
 PIN_ITERATIONS = 120_000
@@ -68,7 +68,7 @@ def ensure_wallet(conn, device_id: str) -> dict[str, Any]:
                     reference, operator_id, created_at)
                 VALUES (?, ?, 'welcome', ?, ?, NULL, NULL, ?)
                 """,
-                (new_id("txn"), wallet_id, WELCOME_CREDITS, WELCOME_DESCRIPTION, now_iso),
+                (new_sortable_id("txn"), wallet_id, WELCOME_CREDITS, WELCOME_DESCRIPTION, now_iso),
             )
             row = conn.execute("SELECT * FROM wallets WHERE id = ?", (wallet_id,)).fetchone()
     return dict(row)

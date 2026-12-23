@@ -365,3 +365,71 @@ def test_passenger_wallet_endpoints_do_not_require_staff_auth(client):
     assert client.get("/api/regions").status_code == 200
     assert client.get("/api/ads").status_code == 200
     assert client.get("/api/live").status_code == 200
+
+
+# --------------------------------------------------------------------------- #
+# Failed-login throttle
+# --------------------------------------------------------------------------- #
+def test_driver_code_guessing_is_throttled(client):
+    from app.auth import LOGIN_MAX_FAILURES
+
+    for n in range(LOGIN_MAX_FAILURES):
+        resp = client.post("/api/driver/login", json={"code": f"{100000 + n}"})
+        assert resp.status_code == 401 and error_code(resp) == "INVALID_DRIVER_CODE"
+    resp = client.post("/api/driver/login", json={"code": "100999"})
+    assert resp.status_code == 429 and error_code(resp) == "TOO_MANY_ATTEMPTS"
+    assert int(resp.headers["Retry-After"]) > 0
+    # Even the right code is refused while blocked, so guessing can't continue.
+    resp = client.post("/api/driver/login", json={"code": TRIP_DRIVER_CODES["t-lp1-01"]})
+    assert resp.status_code == 429
+    # Other roles have their own counters.
+    assert client.post("/api/operator/login", json={"code": PM_CODE}).status_code == 200
+
+
+def test_login_throttle_window_and_success_does_not_reset():
+    from app.auth import LoginThrottle
+
+    throttle = LoginThrottle(max_failures=3, window=60)
+    for _ in range(3):
+        assert throttle.retry_after("driver", "1.2.3.4") == 0
+        throttle.record_failure("driver", "1.2.3.4")
+    assert throttle.retry_after("driver", "1.2.3.4") > 0
+    assert throttle.retry_after("driver", "5.6.7.8") == 0
+    assert throttle.retry_after("operator", "1.2.3.4") == 0
+    throttle.window = 0  # everything has aged out
+    assert throttle.retry_after("driver", "1.2.3.4") == 0
+
+
+def test_trust_proxy_uses_forwarded_for_and_resists_spoofing(client, monkeypatch):
+    from app.auth import LOGIN_MAX_FAILURES
+
+    monkeypatch.setenv("TH_TRUST_PROXY", "1")
+    # The attacker rotates a fake left-hand entry; the proxy appends their real IP (9.9.9.9).
+    for n in range(LOGIN_MAX_FAILURES):
+        client.post("/api/driver/login", json={"code": f"{200000 + n}"},
+                    headers={"X-Forwarded-For": f"1.1.1.{n}, 9.9.9.9"})
+    blocked = client.post("/api/driver/login", json={"code": "299999"},
+                          headers={"X-Forwarded-For": "6.6.6.6, 9.9.9.9"})
+    assert blocked.status_code == 429
+    # A different real client (as seen by the proxy) is not affected.
+    other = client.post("/api/driver/login", json={"code": TRIP_DRIVER_CODES["t-lp1-01"]},
+                        headers={"X-Forwarded-For": "9.9.9.9, 8.8.8.8"})
+    assert other.status_code == 200
+
+
+def test_client_ip_hop_counting(monkeypatch):
+    from starlette.requests import Request as StarletteRequest
+
+    from app.auth import client_ip
+
+    def req(xff):
+        headers = [(b"x-forwarded-for", xff.encode())] if xff else []
+        return StarletteRequest({"type": "http", "headers": headers, "client": ("10.0.0.9", 1234)})
+
+    monkeypatch.delenv("TH_TRUST_PROXY", raising=False)
+    assert client_ip(req("1.2.3.4")) == "10.0.0.9"  # header ignored unless trusted
+    monkeypatch.setenv("TH_TRUST_PROXY", "2")
+    assert client_ip(req("6.6.6.6, 5.5.5.5, 172.16.0.1")) == "5.5.5.5"
+    monkeypatch.setenv("TH_TRUST_PROXY", "yes")
+    assert client_ip(req("6.6.6.6, 5.5.5.5")) == "5.5.5.5"
+    assert client_ip(req("")) == "10.0.0.9"

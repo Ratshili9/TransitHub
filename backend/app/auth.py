@@ -13,6 +13,9 @@ import hmac
 import os
 import secrets
 import sys
+import threading
+import time
+from collections import deque
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
@@ -31,6 +34,110 @@ router = APIRouter(prefix="/api", tags=["auth"])
 SESSION_TTL_DAYS = 7
 ADMIN_CODE_LENGTH = 12
 ROLES = ("admin", "operator", "driver")
+
+# Failed-login throttle (per role + client IP, sliding window, in memory per process).
+LOGIN_MAX_FAILURES = 10
+LOGIN_WINDOW_SECONDS = 600
+
+
+class LoginThrottle:
+    """Blocks a client after too many wrong access codes for one role.
+
+    Driver codes are 6 digits, so unlimited guessing would find a valid one in
+    minutes. Failures are counted per (role, client IP) in a sliding window; a
+    successful login does NOT clear the count (someone holding one valid code could
+    otherwise reset it between guesses). Reset on process restart.
+    """
+
+    def __init__(self, max_failures: int = LOGIN_MAX_FAILURES, window: float = LOGIN_WINDOW_SECONDS):
+        self.max_failures = max_failures
+        self.window = window
+        self._failures: dict[tuple[str, str], deque] = {}
+        self._lock = threading.Lock()
+
+    def _prune(self, key, now: float) -> deque:
+        q = self._failures.get(key)
+        if q is None:
+            return deque()
+        while q and now - q[0] >= self.window:
+            q.popleft()
+        if not q:
+            self._failures.pop(key, None)
+        return q
+
+    def retry_after(self, role: str, client: str) -> int:
+        """Seconds until this client may try again (0 = allowed now)."""
+        now = time.monotonic()
+        with self._lock:
+            q = self._prune((role, client), now)
+            if len(q) < self.max_failures:
+                return 0
+            return max(1, int(self.window - (now - q[0])) + 1)
+
+    def record_failure(self, role: str, client: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            if len(self._failures) > 10000:  # bound memory under a spray of IPs
+                for key in list(self._failures):
+                    self._prune(key, now)
+            self._failures.setdefault((role, client), deque()).append(now)
+
+
+def _trusted_proxy_hops() -> int:
+    raw = os.environ.get("TH_TRUST_PROXY", "").strip().lower()
+    if raw in ("", "0", "false", "no"):
+        return 0
+    if raw in ("true", "yes"):
+        return 1
+    try:
+        return max(0, min(int(raw), 5))
+    except ValueError:
+        return 0
+
+
+def client_ip(request: Request) -> str:
+    """Client address for throttling.
+
+    Behind a hosting proxy (Render, Fly.io, a load balancer) every request comes
+    from the proxy, so set ``TH_TRUST_PROXY`` to the number of proxies in front of
+    the app (usually 1). The address is then read from ``X-Forwarded-For`` counting
+    from the RIGHT: those entries were appended by your proxies, whereas anything on
+    the left could have been typed by the client to dodge the limit.
+    """
+    hops = _trusted_proxy_hops()
+    if hops:
+        parts = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+        if len(parts) >= hops:
+            return parts[-hops]
+        if parts:
+            return parts[0]
+    return request.client.host if request.client else "unknown"
+
+
+def _throttle(request: Request) -> LoginThrottle:
+    state = request.app.state
+    throttle = getattr(state, "login_throttle", None)
+    if throttle is None:
+        throttle = LoginThrottle()
+        state.login_throttle = throttle
+    return throttle
+
+
+def _check_login_allowed(request: Request, role: str) -> None:
+    wait = _throttle(request).retry_after(role, client_ip(request))
+    if wait:
+        minutes = max(1, (wait + 59) // 60)
+        raise ApiError(
+            429,
+            "TOO_MANY_ATTEMPTS",
+            f"Too many wrong codes. Wait about {minutes} minute{'s' if minutes != 1 else ''} and try again.",
+            headers={"Retry-After": str(wait)},
+        )
+
+
+def _login_failed(request: Request, role: str, error_code: str, message: str) -> ApiError:
+    _throttle(request).record_failure(role, client_ip(request))
+    return _unauthorized(error_code, message)
 
 
 # --------------------------------------------------------------------------- #
@@ -188,22 +295,24 @@ def _login_code(body: LoginBody, error_code: str) -> str:
 
 @router.post("/admin/login")
 def admin_login(body: LoginBody, request: Request, conn=Depends(get_db)):
+    _check_login_allowed(request, "admin")
     code = _login_code(body, "INVALID_ADMIN_CODE")
     expected = getattr(request.app.state, "admin_code", None) or os.environ.get("TH_ADMIN_CODE") or ""
     if not expected or not hmac.compare_digest(code.encode("utf-8"), str(expected).encode("utf-8")):
-        raise _unauthorized("INVALID_ADMIN_CODE", "That owner code doesn't match. Check the code and try again.")
+        raise _login_failed(request, "admin", "INVALID_ADMIN_CODE", "That owner code doesn't match. Check the code and try again.")
     session = create_session(conn, "admin", "admin", None)
     return {"token": session["token"], "role": "admin", "expires_at": session["expires_at"]}
 
 
 @router.post("/operator/login")
-def operator_login(body: LoginBody, conn=Depends(get_db)):
+def operator_login(body: LoginBody, request: Request, conn=Depends(get_db)):
+    _check_login_allowed(request, "operator")
     code = _login_code(body, "INVALID_OPERATOR_CODE").upper()
     operator = conn.execute(
         "SELECT * FROM operators WHERE UPPER(access_code) = ?", (code,)
     ).fetchone()
     if operator is None:
-        raise _unauthorized("INVALID_OPERATOR_CODE", "That code doesn't match an operator on TransitHub.")
+        raise _login_failed(request, "operator", "INVALID_OPERATOR_CODE", "That code doesn't match an operator on TransitHub.")
     if operator["status"] != "active":
         raise ApiError(403, "OPERATOR_SUSPENDED", "This operator is suspended. Contact TransitHub.")
     session = create_session(conn, "operator", operator["id"], operator["id"])
@@ -216,11 +325,12 @@ def operator_login(body: LoginBody, conn=Depends(get_db)):
 
 
 @router.post("/driver/login")
-def driver_login(body: LoginBody, conn=Depends(get_db)):
+def driver_login(body: LoginBody, request: Request, conn=Depends(get_db)):
+    _check_login_allowed(request, "driver")
     code = _login_code(body, "INVALID_DRIVER_CODE")
     driver = conn.execute("SELECT * FROM drivers WHERE access_code = ?", (code,)).fetchone()
     if driver is None:
-        raise _unauthorized("INVALID_DRIVER_CODE", "That code doesn't match a driver on TransitHub.")
+        raise _login_failed(request, "driver", "INVALID_DRIVER_CODE", "That code doesn't match a driver on TransitHub.")
     operator = conn.execute(
         "SELECT * FROM operators WHERE id = ?", (driver["operator_id"],)
     ).fetchone()

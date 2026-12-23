@@ -169,3 +169,20 @@ def test_pin_validation(client):
         assert resp.status_code == 400, (bad, resp.text)
         assert error_code(resp) == "VALIDATION"
     assert client.get("/api/wallet", headers=headers).json()["pin_set"] is False
+
+
+def test_same_millisecond_transactions_stay_newest_first(client, monkeypatch):
+    """Rows sharing a created_at millisecond must still list in creation order."""
+    from datetime import timedelta
+
+    import app.wallet as wallet_module
+
+    frozen = wallet_module.utcnow() + timedelta(seconds=1)
+    headers = h("dev-same-ms")
+    client.get("/api/wallet", headers=headers)
+    monkeypatch.setattr(wallet_module, "utcnow", lambda: frozen)
+    for amount in (20, 50, 100, 20, 50, 100, 20, 50):
+        body = client.post("/api/wallet/topup", headers=headers, json={"amount_credits": amount}).json()
+        assert body["wallet"]["transactions"][0]["amount_credits"] == amount
+    amounts = [t["amount_credits"] for t in body["wallet"]["transactions"][:8]]
+    assert amounts == [50, 20, 100, 50, 20, 100, 50, 20]

@@ -202,8 +202,10 @@ def test_full_demo_loop_end_to_end(client):
     # 12. Admin overview consolidates everything; admin resolves a seeded Limpopo Coaches report.
     admin_after = client.get("/api/admin/overview", headers=admin).json()
     assert admin_after["kpis"]["operators_total"] == 2
-    assert admin_after["kpis"]["passes_sold_today"] == admin_before["passes_sold_today"] + 1
-    assert admin_after["kpis"]["credits_redeemed_today"] == admin_before["credits_redeemed_today"] + 30
+    # +1 pass sold (30 credits); ending t-lp1-01 refunds the 2 never-boarded seed passes
+    # (TH-SEED02: 2 pax, TH-SEED03: 1 pax at 15 credits), which no longer count as sales.
+    assert admin_after["kpis"]["passes_sold_today"] == admin_before["passes_sold_today"] + 1 - 2
+    assert admin_after["kpis"]["credits_redeemed_today"] == admin_before["credits_redeemed_today"] + 30 - 45
     assert admin_after["kpis"]["passengers_today"] == admin_before["passengers_today"] + 4
     assert admin_after["kpis"]["open_reports"] == admin_before["open_reports"]  # +1 new, -1 resolved
     resolved_lc = client.post("/api/admin/reports/report-seed-03/resolve", headers=admin,

@@ -8,6 +8,8 @@ from __future__ import annotations
 import math
 import re
 import secrets
+import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
@@ -26,11 +28,12 @@ EMAIL_LIKE_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 class ApiError(Exception):
     """An error that is serialised as ``{"error": {"code", "message"}}``."""
 
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, headers: dict[str, str] | None = None):
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
+        self.headers = headers
 
 
 def utcnow() -> datetime:
@@ -81,6 +84,24 @@ def is_number(value: Any) -> bool:
 
 def new_id(prefix: str, length: int = 12) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:length]}"
+
+
+_seq_lock = threading.Lock()
+_last_seq_ns = 0
+
+
+def new_sortable_id(prefix: str) -> str:
+    """An id that sorts in creation order (within this process), e.g. for transactions.
+
+    ``created_at`` has millisecond precision, so rows written in the same millisecond
+    tie; ordering by ``created_at DESC, id DESC`` then needs ids that grow over time.
+    Fixed-width hex of a strictly increasing nanosecond clock + a random suffix.
+    """
+    global _last_seq_ns
+    with _seq_lock:
+        stamp = max(time.time_ns(), _last_seq_ns + 1)
+        _last_seq_ns = stamp
+    return f"{prefix}-{stamp:016x}{secrets.token_hex(3)}"
 
 
 def new_reference() -> str:

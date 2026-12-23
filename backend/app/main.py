@@ -24,8 +24,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, admin, auth, driver, operator, passes, public, wallet
-from .auth import bootstrap_admin_code
+from . import __version__, admin, auth, driver, network, operator, passes, public, wallet
+from .auth import LoginThrottle, bootstrap_admin_code
 from .core import ApiError, iso, utcnow
 from .db import get_db_path, init_db
 from .sim import simulation_ticker
@@ -51,6 +51,8 @@ async def lifespan(app: FastAPI):
     app.state.db_path = db_path
     # Admin code: TH_ADMIN_CODE env, else generated 12-char code saved + printed to stderr.
     app.state.admin_code = bootstrap_admin_code(db_path)
+    # Fresh failed-login counters per process start (see auth.LoginThrottle).
+    app.state.login_throttle = LoginThrottle()
     task = asyncio.create_task(simulation_ticker(db_path), name="transithub-simulation")
     app.state.sim_task = task
     try:
@@ -87,6 +89,7 @@ app.include_router(wallet.router)
 app.include_router(passes.router)
 app.include_router(driver.router)
 app.include_router(operator.router)
+app.include_router(network.router)
 app.include_router(admin.router)
 
 
@@ -99,7 +102,10 @@ def _error_response(status: int, code: str, message: str) -> JSONResponse:
 
 @app.exception_handler(ApiError)
 async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
-    return _error_response(exc.status, exc.code, exc.message)
+    response = _error_response(exc.status, exc.code, exc.message)
+    for name, value in (exc.headers or {}).items():
+        response.headers[name] = value
+    return response
 
 
 @app.exception_handler(RequestValidationError)

@@ -14,6 +14,7 @@ from .core import (
     new_boarding_code,
     new_id,
     new_reference,
+    new_sortable_id,
     utcnow,
 )
 from .catalog import operator_available
@@ -323,7 +324,7 @@ def create_pass(
             "INSERT INTO transactions(id, wallet_id, type, amount_credits, description, reference, operator_id, created_at) "
             "VALUES (?, ?, 'fare', ?, ?, ?, ?, ?)",
             (
-                new_id("txn"), wallet["id"], -total,
+                new_sortable_id("txn"), wallet["id"], -total,
                 f"Pass {reference} · {route['code']} · {passengers} {passenger_word}",
                 reference, route["operator_id"], now_iso,
             ),
@@ -381,7 +382,7 @@ def cancel_pass(pass_id: str, request: Request, conn: sqlite3.Connection = Depen
             "INSERT INTO transactions(id, wallet_id, type, amount_credits, description, reference, operator_id, created_at) "
             "VALUES (?, ?, 'refund', ?, ?, ?, ?, ?)",
             (
-                new_id("txn"), wallet["id"], total,
+                new_sortable_id("txn"), wallet["id"], total,
                 f"Refund · Pass {pass_row['reference']}", pass_row["reference"],
                 _route_operator(conn, pass_row["route_id"]), now_iso,
             ),

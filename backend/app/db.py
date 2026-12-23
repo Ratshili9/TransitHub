@@ -17,8 +17,22 @@ from fastapi import Request
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_DB_PATH = BACKEND_DIR / "data" / "transithub.db"
-# Bump when the schema or seed shape changes: an older DB file is rebuilt on startup.
-SCHEMA_VERSION = 3
+# Bump when the schema or seed shape changes, and add the upgrade to MIGRATIONS. A
+# database that already holds data is never rebuilt automatically: a known older
+# version is upgraded in place; anything else stops startup with a clear error.
+SCHEMA_VERSION = 4
+
+# version -> columns to add to reach version + 1 (table, column, type). Only additive,
+# nullable changes, so an upgrade never touches existing rows.
+MIGRATIONS: dict[int, list[tuple[str, str, str]]] = {
+    # v3 -> v4: operator-managed networks (stops, routes and buses entered by operators).
+    3: [
+        ("stops", "operator_id", "TEXT"),
+        ("stops", "created_at", "TEXT"),
+        ("routes", "archived_at", "TEXT"),
+        ("trips", "retired_at", "TEXT"),
+    ],
+}
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -56,7 +70,9 @@ CREATE TABLE IF NOT EXISTS stops (
     name TEXT NOT NULL,
     area TEXT NOT NULL,
     lat REAL NOT NULL,
-    lng REAL NOT NULL
+    lng REAL NOT NULL,
+    operator_id TEXT,
+    created_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS routes (
@@ -80,7 +96,8 @@ CREATE TABLE IF NOT EXISTS routes (
     booking_note TEXT,
     on_time_percent INTEGER NOT NULL DEFAULT 90,
     path_json TEXT NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    archived_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS route_stops (
@@ -121,7 +138,8 @@ CREATE TABLE IF NOT EXISTS trips (
     crowding TEXT NOT NULL DEFAULT 'seats',
     run_id INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    retired_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_trips_driver ON trips(driver_id);
 
@@ -331,29 +349,89 @@ def create_schema(conn) -> None:
     conn.executescript(SCHEMA_SQL)
 
 
+class SchemaMismatchError(RuntimeError):
+    """The database holds data written by a different schema version."""
+
+
+def _schema_mismatch(found, location: str) -> SchemaMismatchError:
+    return SchemaMismatchError(
+        f"TransitHub database at {location} has schema version {found}, but this build "
+        f"expects {SCHEMA_VERSION}. It already contains data, so it was NOT wiped. "
+        "Back it up, then migrate it, or set TH_RESET=1 once if it is only demo data."
+    )
+
+
+def _column_names(conn, table: str, postgres: bool) -> set[str]:
+    if postgres:
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = ?",
+            (table,),
+        ).fetchall()
+        return {r["column_name"] for r in rows}
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _can_migrate(version) -> bool:
+    v = version
+    while isinstance(v, int) and v in MIGRATIONS:
+        v += 1
+    return v == SCHEMA_VERSION
+
+
+def _apply_migrations(conn, version: int, postgres: bool) -> None:
+    """Upgrade from ``version`` to SCHEMA_VERSION in place (call inside write_tx)."""
+    v = version
+    while v != SCHEMA_VERSION:
+        for table, column, sql_type in MIGRATIONS[v]:
+            if column not in _column_names(conn, table, postgres):
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
+        v += 1
+
+
+def _sqlite_is_empty(conn) -> bool:
+    """True when the file has no TransitHub data worth keeping (fresh or half-built)."""
+    tables = {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    }
+    for table in ("operators", "wallets"):
+        if table in tables and conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] > 0:
+            return False
+    return True
+
+
 def _init_sqlite(path: str, reset: bool) -> None:
+    """Create + seed a new/empty database; never wipe one that holds data.
+
+    Only ``TH_RESET=1`` deletes an existing database. A database on the current
+    schema is kept as-is even if it has no trips (a real network can be empty).
+    """
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     if reset:
         _remove_db_files(path)
     conn = connect(path)
     try:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        has_rows = False
-        if version == SCHEMA_VERSION:
-            try:
-                has_rows = conn.execute("SELECT COUNT(*) FROM trips").fetchone()[0] > 0
-            except sqlite3.OperationalError:
-                has_rows = False
-        if version != SCHEMA_VERSION or not has_rows:
-            # Fresh file, or an older incompatible schema: rebuild from scratch.
-            conn.close()
-            _remove_db_files(path)
-            conn = connect(path)
-            create_schema(conn)
-            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-            from .seed import seed_database
+        empty = _sqlite_is_empty(conn)
+        if version == SCHEMA_VERSION and not empty:
+            return
+        if not empty:
+            if not _can_migrate(version):
+                raise _schema_mismatch(version, path)
+            with write_tx(conn):
+                _apply_migrations(conn, version, postgres=False)
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            return
+        # Fresh or half-built file with no data: build from scratch.
+        conn.close()
+        _remove_db_files(path)
+        conn = connect(path)
+        create_schema(conn)
+        from .seed import seed_database
 
-            seed_database(conn)
+        seed_database(conn)
+        # Mark the version only after seeding succeeded, so a failed seed is retried.
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     finally:
         try:
             conn.close()
@@ -362,8 +440,11 @@ def _init_sqlite(path: str, reset: bool) -> None:
 
 
 def _init_postgres(dsn: str, reset: bool) -> None:
-    """Create/seed the Postgres schema. Only TransitHub's own tables are touched on reset."""
-    from .db_pg import PgConnection, drop_app_tables
+    """Create/seed the Postgres schema. Never drops tables that hold data unless reset.
+
+    Only TransitHub's own tables are touched (on ``TH_RESET=1`` or when they are empty).
+    """
+    from .db_pg import drop_app_tables
 
     conn = connect(dsn)
     try:
@@ -373,29 +454,42 @@ def _init_postgres(dsn: str, reset: bool) -> None:
             conn.execute("SELECT to_regclass('public.trips') AS reg").fetchone()["reg"] is not None
         )
         version: Optional[int] = None
+        empty = True
         if has_tables:
             try:
                 row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
                 version = int(row["value"]) if row is not None else None
             except Exception:
                 version = None
-        has_rows = False
-        if has_tables and version == SCHEMA_VERSION:
-            try:
-                has_rows = conn.execute("SELECT COUNT(*) AS n FROM trips").fetchone()["n"] > 0
-            except Exception:
-                has_rows = False
-        if reset or not has_tables or version != SCHEMA_VERSION or not has_rows:
-            drop_app_tables(conn)
-            create_schema(conn)
-            conn.execute(
-                "INSERT INTO meta(key, value) VALUES ('schema_version', ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (str(SCHEMA_VERSION),),
-            )
-            from .seed import seed_database
+            for table in ("operators", "wallets"):
+                try:
+                    n = conn.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"]
+                except Exception:
+                    n = 0
+                if n > 0:
+                    empty = False
+        if version == SCHEMA_VERSION and not empty:
+            return
+        if not empty:
+            if not _can_migrate(version):
+                raise _schema_mismatch(version, "DATABASE_URL")
+            with write_tx(conn):
+                _apply_migrations(conn, version, postgres=True)
+                conn.execute(
+                    "UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),)
+                )
+            return
+        drop_app_tables(conn)
+        create_schema(conn)
+        from .seed import seed_database
 
-            seed_database(conn)
+        seed_database(conn)
+        # Record the version only after a successful seed so a failed seed is retried.
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES ('schema_version', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(SCHEMA_VERSION),),
+        )
     finally:
         try:
             conn.close()

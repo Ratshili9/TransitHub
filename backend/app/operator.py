@@ -75,7 +75,7 @@ def _fleet_activity_rows(conn, op_id: str, now_iso: str, day_start: str, day_end
         """
         SELECT p.id, p.reference, p.passengers, p.created_at, r.code AS route_code
         FROM passes p JOIN routes r ON r.id = p.route_id
-        WHERE r.operator_id = ? AND p.status != 'cancelled'
+        WHERE r.operator_id = ? AND p.status NOT IN ('cancelled', 'expired')
           AND p.created_at >= ? AND p.created_at < ? AND p.created_at <= ?
         ORDER BY p.created_at DESC LIMIT 20
         """,
@@ -202,7 +202,8 @@ def driver_admin_payload(conn, driver_row, now=None) -> dict[str, Any]:
         """
         SELECT t.trip_id, t.bus_label, t.route_id, r.code AS route_code, r.name AS route_name
         FROM trips t JOIN routes r ON r.id = t.route_id
-        WHERE t.driver_id = ? ORDER BY r.sort_order, t.sort_order, t.trip_id
+        WHERE t.driver_id = ? AND t.retired_at IS NULL
+        ORDER BY r.sort_order, t.sort_order, t.trip_id
         """,
         (driver["id"],),
     ).fetchall()
@@ -236,6 +237,8 @@ def _get_own_trip(conn, op_id: str, trip_id: str):
     ).fetchone()
     if row is None:
         raise ApiError(404, "TRIP_NOT_FOUND", "We couldn't find that trip.")
+    if row["retired_at"]:
+        raise ApiError(409, "BUS_RETIRED", "This bus is retired. Restore it in Fleet before assigning a driver.")
     return row
 
 
@@ -251,12 +254,13 @@ def get_overview(ctx: dict = Depends(require_operator), conn: sqlite3.Connection
     day_start, day_end = sast_day_bounds(now)
 
     route_rows = conn.execute(
-        "SELECT * FROM routes WHERE operator_id = ? ORDER BY sort_order, id", (op_id,)
+        "SELECT * FROM routes WHERE operator_id = ? AND archived_at IS NULL ORDER BY sort_order, id",
+        (op_id,),
     ).fetchall()
     trip_rows = conn.execute(
         """
         SELECT t.* FROM trips t JOIN routes r ON r.id = t.route_id
-        WHERE r.operator_id = ?
+        WHERE r.operator_id = ? AND t.retired_at IS NULL
         ORDER BY CASE t.status WHEN 'running' THEN 0 WHEN 'suspended' THEN 1
                                WHEN 'scheduled' THEN 2 ELSE 3 END,
                  r.sort_order, t.sort_order, t.trip_id
@@ -307,7 +311,7 @@ def get_overview(ctx: dict = Depends(require_operator), conn: sqlite3.Connection
         """
         SELECT COUNT(*) AS sold, COALESCE(SUM(p.total_credits), 0) AS credits
         FROM passes p JOIN routes r ON r.id = p.route_id
-        WHERE r.operator_id = ? AND p.status != 'cancelled'
+        WHERE r.operator_id = ? AND p.status NOT IN ('cancelled', 'expired')
           AND p.created_at >= ? AND p.created_at < ?
         """,
         (op_id, day_start, day_end),
@@ -337,7 +341,7 @@ def get_overview(ctx: dict = Depends(require_operator), conn: sqlite3.Connection
         """
         SELECT p.route_id, COALESCE(SUM(p.total_credits), 0) AS credits
         FROM passes p JOIN routes r ON r.id = p.route_id
-        WHERE r.operator_id = ? AND p.status != 'cancelled'
+        WHERE r.operator_id = ? AND p.status NOT IN ('cancelled', 'expired')
           AND p.created_at >= ? AND p.created_at < ?
         GROUP BY p.route_id
         """,
@@ -424,6 +428,8 @@ def create_alert(
         ).fetchone()
         if route_row is None or route_row["operator_id"] != op_id:
             raise ApiError(400, "VALIDATION", "route_id doesn't belong to this operator.")
+        if route_row["archived_at"]:
+            raise ApiError(400, "VALIDATION", "This route is archived, so riders can't see alerts on it.")
         route_id = route_row["id"]
 
     expires_in = 60 if body.expires_in_minutes is None else body.expires_in_minutes
