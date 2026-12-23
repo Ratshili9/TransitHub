@@ -181,6 +181,7 @@ def live_trips(conn, now) -> list[dict[str, Any]]:
         JOIN regions rg ON rg.name = o.province
         WHERE t.status IN ('running', 'suspended')
           AND o.status = 'active' AND rg.status = 'live'
+          AND r.archived_at IS NULL AND t.retired_at IS NULL
         ORDER BY r.sort_order, t.sort_order, t.trip_id
         """
     ).fetchall()

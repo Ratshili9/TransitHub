@@ -574,8 +574,11 @@ def test_end_trip_completes_passes_and_clears_onboard(client, db_path):
     resp = client.post("/api/driver/trips/t-lp1-01/resume", headers=dh)
     assert resp.status_code == 409 and error_code(resp) == "TRIP_NOT_SUSPENDED"
 
+    # Never-boarded passes are refunded in full when the run ends (rider keeps their credits).
     w = client.get("/api/wallet", headers=h(device)).json()
-    assert w["credits"] == 120 - 30 - 15
+    assert w["credits"] == 120
+    refunds = {t["reference"]: t["amount_credits"] for t in w["transactions"] if t["type"] == "refund"}
+    assert refunds == {active_pass["reference"]: 30, second["reference"]: 15}
     assert {p["id"]: p["status"] for p in w["passes"]} == {
         active_pass["id"]: "expired", second["id"]: "expired",
     }

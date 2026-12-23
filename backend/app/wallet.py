@@ -5,7 +5,7 @@ import sqlite3
 
 from fastapi import APIRouter, Depends, Request
 
-from .core import PIN_RE, ApiError, is_int, iso, new_id, utcnow
+from .core import PIN_RE, ApiError, is_int, iso, new_sortable_id, utcnow
 from .db import get_db, write_tx
 from .schemas import PinBody, TopupBody, WalletPatchBody
 from .wallet_logic import (
@@ -63,7 +63,7 @@ def topup_wallet(body: TopupBody, request: Request, conn: sqlite3.Connection = D
         conn.execute(
             "INSERT INTO transactions(id, wallet_id, type, amount_credits, description, reference, operator_id, created_at) "
             "VALUES (?, ?, 'topup', ?, 'Top-up (demo)', NULL, NULL, ?)",
-            (new_id("txn"), wallet["id"], amount, now_iso),
+            (new_sortable_id("txn"), wallet["id"], amount, now_iso),
         )
         wallet_row = conn.execute("SELECT * FROM wallets WHERE id = ?", (wallet["id"],)).fetchone()
     return {"wallet": serialize_wallet(conn, wallet_row)}

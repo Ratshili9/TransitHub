@@ -13,8 +13,18 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Response
 
 from .auth import require_driver
-from .core import ApiError, clamp, iso, is_int, new_id, require_str, round_half_up, utcnow
-from .db import get_db, write_tx
+from .core import (
+    ApiError,
+    clamp,
+    iso,
+    is_int,
+    new_id,
+    new_sortable_id,
+    require_str,
+    round_half_up,
+    utcnow,
+)
+from .db import get_db, lock_wallet, write_tx
 from .schemas import CrowdingBody, IncidentBody, WalkupBody
 from .sim import (
     alert_dict,
@@ -59,6 +69,37 @@ def _require_trip(conn, trip_id: str, driver_id: str):
     if row is None or row["driver_id"] != driver_id:
         raise ApiError(403, "NOT_YOUR_TRIP", "This trip isn't assigned to you.")
     return row
+
+
+def _expire_and_refund_unboarded(conn, trip_id: str, now_iso: str) -> None:
+    """Close a run's not-yet-boarded passes: mark them expired and refund the rider.
+
+    The rider paid for a bus that finished its run without them, so the full fare goes
+    back to their wallet (a ``refund`` transaction, same wording as a cancellation).
+    Must run inside ``write_tx``.
+    """
+    rows = conn.execute(
+        "SELECT p.id, p.wallet_id, p.reference, p.total_credits, r.operator_id "
+        "FROM passes p JOIN routes r ON r.id = p.route_id "
+        "WHERE p.trip_id = ? AND p.status = 'active' ORDER BY p.created_at, p.id",
+        (trip_id,),
+    ).fetchall()
+    for row in rows:
+        lock_wallet(conn, row["wallet_id"])
+        total = int(row["total_credits"])
+        conn.execute("UPDATE passes SET status = 'expired' WHERE id = ? AND status = 'active'", (row["id"],))
+        conn.execute(
+            "UPDATE wallets SET credits = credits + ?, updated_at = ? WHERE id = ?",
+            (total, now_iso, row["wallet_id"]),
+        )
+        conn.execute(
+            "INSERT INTO transactions(id, wallet_id, type, amount_credits, description, reference, operator_id, created_at) "
+            "VALUES (?, ?, 'refund', ?, ?, ?, ?, ?)",
+            (
+                new_sortable_id("txn"), row["wallet_id"], total,
+                f"Refund · Pass {row['reference']}", row["reference"], row["operator_id"], now_iso,
+            ),
+        )
 
 
 def _fresh_trip(conn, trip_id: str):
@@ -221,7 +262,7 @@ def list_driver_trips(ctx: dict = Depends(require_driver), conn: sqlite3.Connect
     rows = conn.execute(
         """
         SELECT t.* FROM trips t JOIN routes r ON r.id = t.route_id
-        WHERE t.driver_id = ?
+        WHERE t.driver_id = ? AND t.retired_at IS NULL
         ORDER BY CASE t.status WHEN 'running' THEN 0 WHEN 'suspended' THEN 1
                                WHEN 'scheduled' THEN 2 ELSE 3 END,
                  r.sort_order, t.sort_order, t.trip_id
@@ -268,9 +309,7 @@ def start_trip(
             raise ApiError(409, "ALREADY_RUNNING", "This trip is already running.")
         new_run = int(current["run_id"]) + 1
         # Close out the previous run's passes.
-        conn.execute(
-            "UPDATE passes SET status = 'expired' WHERE trip_id = ? AND status = 'active'", (trip_id,)
-        )
+        _expire_and_refund_unboarded(conn, trip_id, now_iso)
         conn.execute(
             "UPDATE passes SET status = 'completed', completed_at = ? WHERE trip_id = ? AND status = 'boarded'",
             (now_iso, trip_id),
@@ -310,9 +349,7 @@ def end_trip(
             "UPDATE trips SET status = 'completed', frozen_progress = ? WHERE trip_id = ?",
             (progress, trip_id),
         )
-        conn.execute(
-            "UPDATE passes SET status = 'expired' WHERE trip_id = ? AND status = 'active'", (trip_id,)
-        )
+        _expire_and_refund_unboarded(conn, trip_id, now_iso)
         conn.execute(
             "UPDATE passes SET status = 'completed', completed_at = ? WHERE trip_id = ? AND status = 'boarded'",
             (now_iso, trip_id),

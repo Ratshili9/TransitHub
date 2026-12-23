@@ -143,3 +143,34 @@ class ReportCreateBody(Body):
     driver_id: Any = None
     operator_id: Any = None
     pass_reference: Any = None
+
+
+# ---- Operator network management (stops / routes / buses) ------------------ #
+class StopBody(Body):
+    name: Any = None
+    area: Any = None
+    lat: Any = None
+    lng: Any = None
+
+
+class RouteBody(Body):
+    code: Any = None
+    name: Any = None
+    kind: Any = None
+    fare_credits: Any = None
+    color: Any = None
+    frequency_minutes: Any = None
+    headway_text: Any = None
+    days: Any = None
+    first_bus: Any = None
+    last_bus: Any = None
+    description: Any = None
+    stops: Any = None
+
+
+class BusBody(Body):
+    route_id: Any = None
+    bus_label: Any = None
+    registration: Any = None
+    capacity: Any = None
+    driver_id: Any = None

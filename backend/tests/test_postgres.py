@@ -300,3 +300,78 @@ def test_pg_data_persists_across_restart_and_reset_reseeds(monkeypatch):
         w3 = c.get("/api/wallet", headers=h("pg-device-persist")).json()
         assert w3["credits"] == 120 and w3["passes"] == [] and w3["pin_set"] is False
         assert len(live_by_trip(c)) == 8
+
+
+# --------------------------------------------------------------------------- #
+# Operator network management (stops / routes / buses) on Postgres
+# --------------------------------------------------------------------------- #
+def test_pg_operator_builds_network_and_riders_use_it(pg_client):
+    import test_network
+
+    net = test_network.operator_builds_network_flow(pg_client)
+    import psycopg
+
+    with psycopg.connect(PG_URL) as conn:
+        sim = conn.execute(
+            "SELECT sim_duration_seconds FROM routes WHERE id = %s", (net["route"]["id"],)
+        ).fetchone()[0]
+    assert sim == 40 * 60
+
+
+def test_pg_network_stops_routes_buses_rules(pg_client):
+    import test_network
+
+    test_network.test_stop_validation_duplicates_and_ownership(pg_client)
+    test_network.test_route_validation(pg_client)
+
+
+def test_pg_network_edits_and_shared_stops(pg_client):
+    import test_network
+
+    test_network.test_moving_a_stop_redraws_routes_and_shared_stops_are_locked(pg_client)
+
+
+def test_pg_network_route_edits_and_fares(pg_client):
+    import test_network
+
+    test_network.test_route_edits_fares_and_stop_changes(pg_client)
+    test_network.test_seeded_route_fare_can_be_edited_by_its_operator_only(pg_client)
+
+
+def test_pg_network_buses_retire_and_archive(pg_client):
+    import test_network
+
+    test_network.test_bus_validation_and_scoping(pg_client)
+
+
+def test_pg_network_lifecycle(pg_client):
+    import test_network
+
+    test_network.test_retire_bus_and_archive_route_lifecycle(pg_client)
+
+
+def test_pg_v3_database_is_upgraded_in_place(monkeypatch):
+    """A v0.2 (schema 3) Postgres database gains the v4 columns and keeps its data."""
+    import psycopg
+
+    monkeypatch.setenv("DATABASE_URL", PG_URL)
+    monkeypatch.setenv("TH_ADMIN_CODE", ADMIN_CODE)
+    monkeypatch.delenv("TH_DB_PATH", raising=False)
+    monkeypatch.setenv("TH_RESET", "1")
+    with TestClient(app) as c:
+        wallet(c, "dev-pg-v3")
+    with psycopg.connect(PG_URL, autocommit=True) as conn:
+        for table, column in (("stops", "operator_id"), ("stops", "created_at"),
+                              ("routes", "archived_at"), ("trips", "retired_at")):
+            conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+        conn.execute("UPDATE meta SET value = '3' WHERE key = 'schema_version'")
+    monkeypatch.setenv("TH_RESET", "0")
+    with TestClient(app) as c:
+        assert c.get("/api/wallet", headers=h("dev-pg-v3")).json()["credits"] == 120
+        assert len(c.get("/api/routes").json()["routes"]) == 6
+        assert c.get("/api/operator/routes", headers=operator_headers(c)).status_code == 200
+    with psycopg.connect(PG_URL) as conn:
+        version = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0]
+        cols = {r[0] for r in conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'trips'").fetchall()}
+    assert version == "4" and "retired_at" in cols

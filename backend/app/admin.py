@@ -99,11 +99,14 @@ def _operator_summary(conn, op_row, now, day_start: str, day_end: str) -> dict[s
     op = dict(op_row)
     op_id = op["id"]
     routes_count = int(
-        conn.execute("SELECT COUNT(*) AS n FROM routes WHERE operator_id = ?", (op_id,)).fetchone()["n"]
+        conn.execute(
+            "SELECT COUNT(*) AS n FROM routes WHERE operator_id = ? AND archived_at IS NULL", (op_id,)
+        ).fetchone()["n"]
     )
     buses_count = int(
         conn.execute(
-            "SELECT COUNT(*) AS n FROM trips t JOIN routes r ON r.id = t.route_id WHERE r.operator_id = ?",
+            "SELECT COUNT(*) AS n FROM trips t JOIN routes r ON r.id = t.route_id "
+            "WHERE r.operator_id = ? AND t.retired_at IS NULL",
             (op_id,),
         ).fetchone()["n"]
     )
@@ -121,7 +124,7 @@ def _operator_summary(conn, op_row, now, day_start: str, day_end: str) -> dict[s
         """
         SELECT COUNT(*) AS sold, COALESCE(SUM(p.total_credits), 0) AS credits
         FROM passes p JOIN routes r ON r.id = p.route_id
-        WHERE r.operator_id = ? AND p.status != 'cancelled'
+        WHERE r.operator_id = ? AND p.status NOT IN ('cancelled', 'expired')
           AND p.created_at >= ? AND p.created_at < ?
         """,
         (op_id, day_start, day_end),
@@ -191,7 +194,8 @@ def _clone_starter_network(conn, new_op, template, now_iso: str) -> None:
     prefix = letters if len(letters) == 2 else (letters + "X")[:2]
 
     template_routes = conn.execute(
-        "SELECT * FROM routes WHERE operator_id = ? ORDER BY sort_order, id", (template["id"],)
+        "SELECT * FROM routes WHERE operator_id = ? AND archived_at IS NULL ORDER BY sort_order, id",
+        (template["id"],),
     ).fetchall()
     route_map: dict[str, str] = {}
     next_code_number = 1
@@ -232,7 +236,8 @@ def _clone_starter_network(conn, new_op, template, now_iso: str) -> None:
     template_trips = conn.execute(
         """
         SELECT t.* FROM trips t JOIN routes r ON r.id = t.route_id
-        WHERE r.operator_id = ? ORDER BY r.sort_order, t.sort_order, t.trip_id
+        WHERE r.operator_id = ? AND r.archived_at IS NULL AND t.retired_at IS NULL
+        ORDER BY r.sort_order, t.sort_order, t.trip_id
         """,
         (template["id"],),
     ).fetchall()

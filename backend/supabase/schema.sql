@@ -8,6 +8,9 @@
 -- provisioning is pending founder credentials. See backend/supabase/README.md
 -- and docs/DEPLOYMENT.md.
 --
+-- Schema version 4 (v3 databases are upgraded in place on startup: the four v4
+-- columns below are added; no rows change).
+--
 -- How to use: Supabase Dashboard -> SQL Editor -> paste/run this file, or
 --   psql "$DATABASE_URL" -f schema.sql
 -- Then set DATABASE_URL to the project's Session pooler connection string and start the app
@@ -53,7 +56,9 @@ CREATE TABLE IF NOT EXISTS stops (
     name TEXT NOT NULL,
     area TEXT NOT NULL,
     lat REAL NOT NULL,
-    lng REAL NOT NULL
+    lng REAL NOT NULL,
+    operator_id TEXT,          -- v4: NULL = platform stop; else the operator that added it
+    created_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS routes (
@@ -77,7 +82,8 @@ CREATE TABLE IF NOT EXISTS routes (
     booking_note TEXT,
     on_time_percent INTEGER NOT NULL DEFAULT 90,
     path_json TEXT NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    archived_at TEXT           -- v4: set when the operator archives the route
 );
 
 CREATE TABLE IF NOT EXISTS route_stops (
@@ -118,7 +124,8 @@ CREATE TABLE IF NOT EXISTS trips (
     crowding TEXT NOT NULL DEFAULT 'seats',
     run_id INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    retired_at TEXT            -- v4: set when the operator retires the bus
 );
 CREATE INDEX IF NOT EXISTS idx_trips_driver ON trips(driver_id);
 

@@ -70,7 +70,8 @@ def get_operator_profile(operator_id: str, conn=Depends(get_db)):
     now = utcnow()
     day_start, day_end = sast_day_bounds(now)
     route_rows = conn.execute(
-        "SELECT * FROM routes WHERE operator_id = ? ORDER BY sort_order, id", (operator_id,)
+        "SELECT * FROM routes WHERE operator_id = ? AND archived_at IS NULL ORDER BY sort_order, id",
+        (operator_id,),
     ).fetchall()
     alerts = get_active_alerts(conn, now, operator_id=operator_id, visible_only=True)
     alert_counts: dict[str, int] = {}
@@ -116,7 +117,7 @@ _VISIBLE_ROUTES = """
     SELECT r.* FROM routes r
     JOIN operators o ON o.id = r.operator_id
     JOIN regions rg ON rg.name = o.province
-    WHERE o.status = 'active' AND rg.status = 'live'
+    WHERE o.status = 'active' AND rg.status = 'live' AND r.archived_at IS NULL
 """
 
 
